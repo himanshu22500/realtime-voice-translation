@@ -9,9 +9,9 @@ recognition, machine translation and speech synthesis, with no cloud API key.
 An optional LLM path, through the headless Claude Code CLI, enforces a glossary
 and writes a summary when a conversation is handed over.
 
-> **Status: MVP under construction.** Every performance number in this README
-> comes from a script in this repo, with the command and the hardware next to
-> it. Anything not measured yet is labelled **target**.
+> Every performance number in this README comes from a script in this repo,
+> with the command and the hardware next to it. Anything not measured yet is
+> labelled **target**.
 
 ## Why this is hard
 
@@ -51,7 +51,7 @@ bottleneck.
 
 ```mermaid
 flowchart LR
-    subgraph Client["Client (browser demo / load tester)"]
+    subgraph Client["Client (web client / load generator)"]
         MIC["Mic, 16 kHz PCM16<br/>20 ms frames"] --> WSOUT((WebSocket))
         WSIN((WebSocket)) --> SPK["Playback<br/>PCM16 chunks"]
     end
@@ -123,7 +123,7 @@ section, each number with its command and hardware.
 - [ ] Glossary enforcement and handover summary (Claude Code CLI provider)
 - [ ] OpenTelemetry span per stage, Prometheus `/metrics`, per-turn timings
 - [ ] Optional Redis session store
-- [ ] Browser demo: mic → WebSocket → playback
+- [ ] Web client: mic → WebSocket → playback
 - [ ] Load test: N synthetic sessions, p50/p95, completion rate, bottleneck found
 - [ ] Accuracy eval: FLORES-200 subset, chrF/BLEU, LLM-as-judge
 - [ ] Streaming STT partials during speech
