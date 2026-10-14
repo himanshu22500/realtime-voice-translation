@@ -1,0 +1,72 @@
+[project]
+name = "realtime-voice-translation"
+version = "0.1.0"
+description = "Real-time speech-to-speech translation over WebSocket: VAD, STT, MT and TTS, measured."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "websockets>=13",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.5",
+    "typer>=0.12",
+    "rich>=13.7",
+    "httpx>=0.27",
+    "numpy>=1.26",
+    "prometheus-client>=0.20",
+    "opentelemetry-api>=1.25",
+    "opentelemetry-sdk>=1.25",
+    "redis>=5.0",
+    "webrtcvad-wheels>=2.0.14",
+]
+
+[project.optional-dependencies]
+# The real models. Kept out of the default install so CI and the offline test
+# suite stay light: `uv sync --extra models` (add `--extra mlx` on Apple Silicon).
+models = [
+    "onnxruntime>=1.18",       # Silero VAD (ONNX)
+    "ctranslate2>=4.4",        # NLLB-200 translation, faster-whisper STT
+    "sentencepiece>=0.2",      # NLLB tokenizer
+    "faster-whisper>=1.1",     # STT on any CPU
+    "piper-tts>=1.3",          # TTS
+    "huggingface-hub>=0.24",   # model downloads
+]
+# Whisper on the Apple GPU through MLX (Apple Silicon only).
+mlx = [
+    "mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+# Accuracy eval scoring.
+eval = ["sacrebleu>=2.4"]
+
+[project.scripts]
+rvt = "rvt.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rvt"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.6",
+    "fakeredis>=2.23",
+    "sacrebleu>=2.4",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]  # typer/fastapi defaults in signatures

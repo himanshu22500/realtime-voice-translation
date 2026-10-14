@@ -1,0 +1,22 @@
+# Secrets and local config
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Downloaded models, datasets and generated audio (big; recreated by scripts)
+models/
+data/
+runs/
+*.wav
+!tests/fixtures/*.wav
+
+# macOS
+.DS_Store
