@@ -1,0 +1,43 @@
+name: CI
+
+# The OFFLINE test suite only: every test uses stub VAD/STT/MT/TTS engines, a
+# fake `claude` CLI and fakeredis, so no models, network or secrets are needed.
+# Live checks (real models, the load test, the eval) run on a developer machine
+# and their numbers are recorded in the README with the command and hardware.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Offline test suite
+        run: uv run pytest -q
