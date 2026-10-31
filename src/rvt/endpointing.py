@@ -96,7 +96,7 @@ class Endpointer:
             if self.confirmed:
                 events.append(self._finish(now, forced=False))
             else:  # a click or a cough: drop it, keep its tail as pre-roll
-                tail = self._frames[-self._pre_roll.maxlen :]
+                tail = self._frames[-(self._pre_roll.maxlen or 0) :]
                 self._reset_turn()
                 self._pre_roll.extend(tail)
         elif (
