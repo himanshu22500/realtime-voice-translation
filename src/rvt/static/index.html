@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Realtime Voice Translation</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <h1>Realtime Voice Translation</h1>
+      <div class="status" role="status" aria-live="polite">
+        <span id="status-dot" class="dot" data-state="disconnected" aria-hidden="true"></span>
+        <span id="status-text">disconnected</span>
+      </div>
+    </header>
+
+    <section class="card controls" aria-label="Session controls">
+      <div class="langs">
+        <label class="field">
+          <span>From</span>
+          <select id="source-lang" aria-label="Source language"></select>
+        </label>
+        <button id="swap" class="icon-btn" type="button" aria-label="Swap languages" title="Swap languages">⇄</button>
+        <label class="field">
+          <span>To</span>
+          <select id="target-lang" aria-label="Target language"></select>
+        </label>
+      </div>
+
+      <div class="row">
+        <button id="start" class="primary" type="button">Start</button>
+        <button id="end-turn" type="button" disabled>End turn</button>
+        <button id="handover" type="button" disabled>Handover summary</button>
+      </div>
+
+      <div class="row meter-row">
+        <span class="meter-label" id="meter-label">Mic</span>
+        <div class="meter" role="meter" aria-labelledby="meter-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="meter-fill" class="meter-fill"></div>
+        </div>
+      </div>
+
+      <label class="check">
+        <input id="half-duplex" type="checkbox" checked>
+        <span>Half-duplex (mute mic while translation plays)</span>
+      </label>
+
+      <details class="glossary">
+        <summary>Glossary</summary>
+        <label class="field">
+          <span>One entry per line: <code>term = translation</code></span>
+          <textarea id="glossary" rows="4" spellcheck="false" placeholder="invoice = factura&#10;Acme = Acme"></textarea>
+        </label>
+        <button id="apply-glossary" type="button" disabled>Apply glossary</button>
+      </details>
+    </section>
+
+    <section id="errors" class="errors" aria-live="assertive"></section>
+
+    <section id="summary-panel" class="card summary" hidden aria-live="polite">
+      <h2>Handover summary <span id="summary-source" class="badge"></span></h2>
+      <div id="summary-spinner" class="spinner-row"><span class="spinner" aria-hidden="true"></span> Summarising…</div>
+      <p id="summary-text"></p>
+    </section>
+
+    <section class="log-wrap" aria-label="Conversation">
+      <h2>Conversation</h2>
+      <ol id="log" class="log"></ol>
+      <p id="log-empty" class="muted">Press Start and speak. Each turn appears here.</p>
+    </section>
+  </main>
+</body>
+</html>
