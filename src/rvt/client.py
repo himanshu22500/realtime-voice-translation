@@ -94,7 +94,7 @@ class _Tracker:
 
     def on_text(self, msg: dict) -> None:
         kind = msg.get("type")
-        turn = msg.get("turn")
+        turn: Any = msg.get("turn")
         utt = self.by_turn.get(turn) if turn is not None else None
         if kind == "ready" and self.ready and not self.ready.done():
             self.ready.set_result(msg)
@@ -156,13 +156,16 @@ async def run_session(
     speed: float = 1.0,
     turn_timeout_s: float = 30.0,
     gap_s: float = 0.3,
+    start_timeout_s: float = 3.0,
     api_key: str = "",
     handover: bool = False,
     session_id: str = "",
 ) -> SessionResult:
     """Stream each utterance (16 kHz float32) at ``speed``× real time, keep
     streaming silence until its turns complete, then pause ``gap_s`` and go
-    on. ``speed`` > 1 is for evals; latency is only meaningful at 1."""
+    on. ``speed`` > 1 is for evals; latency is only meaningful at 1.
+    ``start_timeout_s``: how long after an utterance to wait for the VAD to
+    report speech before moving on (raise it when the server lags behind)."""
     result = SessionResult()
     tracker = _Tracker()
     loop = asyncio.get_running_loop()
@@ -198,7 +201,16 @@ async def run_session(
                                 tracker.ready.set_exception(RuntimeError(result.error))
                         tracker.on_text(msg)
 
-            receiver = asyncio.create_task(receive())
+            async def receive_until_closed() -> None:
+                # A server-side close ends the receiver quietly, and doesn't
+                # leave run_session waiting 60 s for a `ready` that won't come.
+                try:
+                    await receive()
+                except websockets.ConnectionClosed as exc:
+                    if tracker.ready and not tracker.ready.done():
+                        tracker.ready.set_exception(RuntimeError(f"closed: {exc}"))
+
+            receiver = asyncio.create_task(receive_until_closed())
             ready = await asyncio.wait_for(tracker.ready, 60)
             result.session_id = ready["session_id"]
             next_at = time.perf_counter()
@@ -231,7 +243,7 @@ async def run_session(
                         utt.speech_end_sent = time.perf_counter()
                 # Silence until the server has answered every turn it heard.
                 deadline = time.perf_counter() + turn_timeout_s
-                waited_for_start = time.perf_counter() + 3.0
+                waited_for_start = time.perf_counter() + start_timeout_s
                 while time.perf_counter() < deadline:
                     if utt.turns and tracker.idle.is_set():
                         break
