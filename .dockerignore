@@ -1,0 +1,35 @@
+# Keep the build context small and free of secrets and local state.
+.git
+.github
+.venv*
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+coverage.xml
+htmlcov
+*.egg-info
+dist
+build
+
+# Secrets and local config (pass settings with --env-file / compose instead).
+.env
+.env.*
+!.env.example
+
+# Models, datasets, generated audio and results (downloaded at runtime).
+models
+data
+runs
+benchmarks/results
+*.wav
+
+# Not needed in the image.
+tests
+docs
+scripts
+deploy
+docker-compose.yml
+.DS_Store

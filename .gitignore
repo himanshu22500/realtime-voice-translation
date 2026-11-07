@@ -4,7 +4,7 @@
 # Python
 __pycache__/
 *.py[cod]
-.venv/
+.venv*/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
@@ -12,9 +12,9 @@ dist/
 build/
 
 # Downloaded models, datasets and generated audio (big; recreated by scripts)
-models/
-data/
-runs/
+/models/
+/data/
+/runs/
 *.wav
 !tests/fixtures/*.wav
 
