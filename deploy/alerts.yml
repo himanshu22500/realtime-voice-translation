@@ -1,0 +1,59 @@
+# Example alert rules for the rvt server (loaded by deploy/prometheus.yml).
+# Thresholds are starting points; tune them to your hardware and traffic.
+groups:
+  - name: rvt
+    rules:
+      - alert: RvtSlowFirstAudio
+        # End of speech → first translated audio byte, server side.
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(rvt_eos_to_first_audio_seconds_bucket[5m]))
+          ) > 2.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 end-of-speech → first audio above 2.5 s"
+          description: >-
+            Check rvt_stage_seconds{phase="queue"} to see which stage is queueing.
+
+      - alert: RvtTurnsLost
+        # Turns shed (backpressure), timed out or failed, as a share of all turns.
+        expr: |
+          sum(rate(rvt_turns_total{outcome=~"shed|timeout|failed"}[5m]))
+            /
+          clamp_min(sum(rate(rvt_turns_total{outcome!="rejected_session"}[5m])), 1e-9)
+          > 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 1% of turns shed, timed out or failed"
+
+      - alert: RvtSessionsRejected
+        expr: sum(rate(rvt_turns_total{outcome="rejected_session"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "New sessions rejected: RVT_MAX_SESSIONS reached"
+
+      - alert: RvtEventLoopLag
+        # Something blocks the event loop; every session's audio stalls.
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le) (rate(rvt_event_loop_lag_seconds_bucket[5m]))
+          ) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "p99 event-loop lag above 100 ms"
+
+      - alert: RvtDown
+        expr: up{job="rvt"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "rvt /metrics is not reachable"

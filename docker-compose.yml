@@ -1,0 +1,67 @@
+# The server, Redis for session state, and Prometheus scraping /metrics.
+#
+#   cp .env.example .env      # then edit: at least RVT_API_KEYS
+#   docker compose up --build
+#
+# Server: http://localhost:8780 (web client at /, readiness at /readyz)
+# Prometheus: http://localhost:9090
+# The first start downloads the models into the `rvt-data` volume; /readyz
+# returns 503 until they are loaded and warmed up. See docs/operations.md.
+
+services:
+  rvt:
+    build: .
+    image: realtime-voice-translation:local
+    env_file:
+      - path: .env
+        required: false
+    # Infrastructure settings the container depends on; they win over `.env`.
+    # Engines and everything else come from the image defaults and `.env`.
+    environment:
+      RVT_HOST: 0.0.0.0
+      RVT_PORT: "8780"
+      RVT_MODELS_DIR: /data/models
+      HF_HOME: /data/hf
+      RVT_REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8780:8780"
+    volumes:
+      - rvt-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Longer than RVT_SHUTDOWN_GRACE_S so in-flight turns can finish.
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - rvt
+    restart: unless-stopped
+
+volumes:
+  rvt-data:
+  redis-data:
+  prometheus-data:
