@@ -18,6 +18,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Lockfile is up to date
+        run: uv lock --check
+
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          python-version: "3.12"
+
+      - name: mypy
+        run: uv run mypy
+
   test:
     name: tests (py${{ matrix.python }})
     runs-on: ubuntu-latest
@@ -33,11 +67,59 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      - name: Ruff lint
-        run: uv run ruff check .
-
-      - name: Ruff format check
-        run: uv run ruff format --check .
-
       - name: Offline test suite
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=rvt --cov-report=term-missing --cov-report=xml
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f .coverage ]; then
+            total=$(uv run coverage report --format=total)
+            echo "### Coverage (py${{ matrix.python }}): ${total}%" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: rvt:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Image size
+        run: docker image ls rvt:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test (stub engines, no model downloads)
+        run: |
+          docker run -d --name rvt -p 8780:8780 \
+            -e RVT_STT_ENGINE=stub -e RVT_MT_ENGINE=stub \
+            -e RVT_TTS_ENGINE=stub -e RVT_VAD_ENGINE=energy \
+            rvt:ci
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8780/readyz; then
+              echo
+              curl -fsS http://127.0.0.1:8780/healthz
+              echo
+              curl -fsS http://127.0.0.1:8780/metrics | grep -q '^rvt_sessions_active'
+              docker inspect --format '{{.Config.User}}' rvt | grep -qx rvt
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "server never became ready"
+          exit 1
+
+      - name: Container logs
+        if: always()
+        run: docker logs rvt 2>&1 | tail -n 100 || true
