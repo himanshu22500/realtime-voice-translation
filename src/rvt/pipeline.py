@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from opentelemetry import trace
+from opentelemetry.util.types import AttributeValue
 
 from . import glossary as gl
 from .audio import pcm16_to_float
@@ -96,12 +97,14 @@ class MTBatcher:
         if self._task is None or self._task.done():
             self._queue = asyncio.Queue()
             self._task = asyncio.create_task(self._loop(), name="mt-batcher")
+        assert self._queue is not None
         future = asyncio.get_running_loop().create_future()
         await self._queue.put(_Pending(requests, future, time.perf_counter()))
         return await future
 
     async def _loop(self) -> None:
         queue = self._queue
+        assert queue is not None
         while True:
             batch = [await queue.get()]
             size = len(batch[0].requests)
@@ -273,6 +276,7 @@ class Pipeline:
         return out, report, timing, batch
 
     async def _repair(self, out, sentences, missing, src, tgt, glossary, report):
+        assert self.llm is not None  # the caller checks
         src_name, tgt_name = get_language(src).name, get_language(tgt).name
         for i in sorted({i for i, _, _ in missing}):
             terms = gl.matching_terms(sentences[i], glossary)
@@ -318,7 +322,7 @@ class Pipeline:
         }
         self.metrics.endpoint_delay.observe(turn.endpoint_at - eos)
         outcome = TurnOutcome(turn=turn.turn, status="failed", timings_ms=timings)
-        attrs = {
+        attrs: dict[str, AttributeValue] = {
             "rvt.session_id": state.id,
             "rvt.turn": turn.turn,
             "rvt.source_lang": src,

@@ -15,6 +15,7 @@ import asyncio
 import platform
 import sys
 import threading
+from typing import Any
 
 from ..languages import get_language
 from ..llm import LLMProvider
@@ -22,9 +23,11 @@ from .base import MTRequest
 
 
 def default_device() -> tuple[str, str]:
-    """(device, compute_type): MPS float16 on Apple Silicon, else CPU int8."""
+    """(device, compute_type): on Apple Silicon the GPU (MPS) with int8
+    weights and float16 compute (as fast as float16 there, half the weight
+    memory); elsewhere CPU int8."""
     if sys.platform == "darwin" and platform.machine() == "arm64":
-        return "mps", "float16"
+        return "mps", "int8_float16"
     return "cpu", "int8"
 
 
@@ -48,8 +51,8 @@ class NllbTranslator:
         self.beam_size = beam_size
         self.threads = threads
         self._lock = threading.Lock()
-        self._translator = None
-        self._sp = None
+        self._translator: Any = None
+        self._sp: Any = None
 
     def _load(self) -> None:
         with self._lock:

@@ -58,7 +58,10 @@ class PiperTTS:
         name = get_language(language).piper_voice
         with self._lock:
             if name not in self._voices:
-                from piper import PiperVoice
+                try:  # piper-tts >= 1.9 renamed the module
+                    from piper_tts import PiperVoice
+                except ImportError:
+                    from piper import PiperVoice
 
                 path = (
                     download_piper_voice(name)

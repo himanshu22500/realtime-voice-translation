@@ -13,6 +13,7 @@ short and the decode has to be fast.
 from __future__ import annotations
 
 import threading
+from typing import Any
 
 import numpy as np
 
@@ -40,6 +41,25 @@ def _keep(segment: dict) -> bool:
     )
 
 
+MLX_CACHE_BYTES = 256 * 2**20
+_mlx_cache_limited = False
+
+
+def _limit_mlx_cache() -> None:
+    """MLX keeps freed GPU buffers for reuse; uncapped, that cache grows to
+    gigabytes on a long-running server. Cap it (decode speed is unchanged)."""
+    global _mlx_cache_limited
+    if _mlx_cache_limited:
+        return
+    _mlx_cache_limited = True
+    try:
+        import mlx.core as mx
+    except ImportError:  # mlx_whisper faked in tests
+        return
+    setter = getattr(mx, "set_cache_limit", None) or mx.metal.set_cache_limit
+    setter(MLX_CACHE_BYTES)
+
+
 class MlxWhisperSTT:
     name = "mlx-whisper"
 
@@ -51,6 +71,7 @@ class MlxWhisperSTT:
     def transcribe(self, audio: np.ndarray, language: str | None) -> Transcript:
         import mlx_whisper
 
+        _limit_mlx_cache()
         with self._lock:
             result = mlx_whisper.transcribe(
                 audio.astype(np.float32),
@@ -75,7 +96,7 @@ class FasterWhisperSTT:
         self.model_name = model
         self.compute_type = compute_type
         self.threads = threads
-        self._model = None
+        self._model: Any = None
         self._lock = threading.Lock()
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> Transcript:
