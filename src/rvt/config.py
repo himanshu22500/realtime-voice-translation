@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # --- server ----------------------------------------------------------- #
     host: str = "127.0.0.1"
-    port: int = Field(8765, ge=1, le=65535)
+    port: int = Field(8780, ge=1, le=65535)
     # Default language pair for a new session (ISO 639-1, see languages.py).
     source_lang: str = "en"
     target_lang: str = "es"
