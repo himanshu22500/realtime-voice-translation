@@ -98,6 +98,11 @@ class Conversation:
         self._send_lock = asyncio.Lock()
         self._background: set[asyncio.Task] = set()
         self.closed = False
+        self.busy = False  # a turn is in the pipeline right now
+
+    @property
+    def idle(self) -> bool:
+        return not self.busy and self.turns.empty()
 
     # --- sending ---------------------------------------------------------------- #
 
@@ -167,6 +172,11 @@ class Conversation:
             await self.send_json(
                 {"type": "vad", "event": "speech_end", "turn": event.turn}
             )
+            if self.app.draining:
+                await self.send_json(
+                    {"type": "turn_dropped", "turn": event.turn, "reason": "draining"}
+                )
+                return
             try:
                 self.turns.put_nowait(event)
             except asyncio.QueueFull:
@@ -182,6 +192,7 @@ class Conversation:
         while True:
             turn = await self.turns.get()
             state = self.state.model_copy(deep=True)  # config as of this turn
+            self.busy = True
             try:
                 outcome = await asyncio.wait_for(
                     self.pipeline.run_turn(
@@ -196,7 +207,7 @@ class Conversation:
                     {"type": "turn_dropped", "turn": turn.turn, "reason": "timeout"}
                 )
                 continue
-            except (WebSocketDisconnect, RuntimeError) as exc:
+            except Exception as exc:
                 if self.closed:
                     return
                 self.app.metrics.turns.labels("failed").inc()
@@ -209,36 +220,36 @@ class Conversation:
                     }
                 )
                 continue
-            except Exception as exc:
-                self.app.metrics.turns.labels("failed").inc()
-                _LOG.exception("turn failed", extra=self._log_extra(turn=turn.turn))
-                await self.send_json(
-                    {
-                        "type": "turn_dropped",
-                        "turn": turn.turn,
-                        "reason": f"error: {exc}",
-                    }
-                )
-                continue
+            finally:
+                self.busy = False
             if outcome.status == "completed":
-                await self.app.store.append_turn(
-                    self.state.id,
-                    TurnRecord(
-                        turn=turn.turn,
-                        source_lang=state.source_lang,
-                        target_lang=state.target_lang,
-                        source_text=outcome.source_text,
-                        target_text=outcome.target_text,
-                    ),
-                )
                 self.state.turns += 1
-                await self.app.store.save(self.state)
                 _LOG.info(
                     "turn completed",
                     extra=self._log_extra(
                         turn=turn.turn, timings_ms=outcome.timings_ms
                     ),
                 )
+                # The history is for the handover summary; a store outage
+                # must not stop the conversation itself.
+                try:
+                    await self.app.store.append_turn(
+                        self.state.id,
+                        TurnRecord(
+                            turn=turn.turn,
+                            source_lang=state.source_lang,
+                            target_lang=state.target_lang,
+                            source_text=outcome.source_text,
+                            target_text=outcome.target_text,
+                        ),
+                    )
+                    await self.app.store.save(self.state)
+                except Exception:
+                    self.app.metrics.store_errors.inc()
+                    _LOG.exception(
+                        "session store write failed",
+                        extra=self._log_extra(turn=turn.turn),
+                    )
 
     # --- control messages --------------------------------------------------------- #
 
@@ -283,6 +294,13 @@ class Conversation:
                 )
         except (UnknownLanguage, ValueError) as exc:
             await self.send_json({"type": "error", "message": str(exc)})
+        except Exception:
+            # e.g. the session store is down: the change applies in memory.
+            self.app.metrics.store_errors.inc()
+            _LOG.exception("control message failed", extra=self._log_extra())
+            await self.send_json(
+                {"type": "error", "message": "session store unavailable"}
+            )
 
     async def _set_languages(self, source: str | None, target: str | None) -> None:
         if source:
@@ -386,6 +404,21 @@ async def _open_session(
     return state, pending_audio
 
 
+async def drain(state: AppState) -> None:
+    """Graceful shutdown: take no new sessions or turns, let turns already
+    queued or running finish (up to ``shutdown_grace_s``), then close every
+    session with 1001. ``rvt serve`` runs this on SIGTERM *before* uvicorn
+    starts closing connections; the lifespan runs it again (a no-op by then)."""
+    state.draining = True
+    state.ready = False
+    deadline = time.monotonic() + state.settings.shutdown_grace_s
+    while time.monotonic() < deadline and not all(c.idle for c in state.conversations):
+        await asyncio.sleep(0.05)
+    for conv in list(state.conversations):
+        with contextlib.suppress(Exception):
+            await conv.ws.close(code=CLOSE_GOING_AWAY, reason="server shutdown")
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -442,18 +475,7 @@ def create_app(
         try:
             yield
         finally:
-            # Graceful shutdown: stop taking sessions, let running turns
-            # finish for up to shutdown_grace_s, then close what's left.
-            state.draining = True
-            state.ready = False
-            deadline = time.monotonic() + settings.shutdown_grace_s
-            while time.monotonic() < deadline and any(
-                not c.turns.empty() for c in state.conversations
-            ):
-                await asyncio.sleep(0.1)
-            for conv in list(state.conversations):
-                with contextlib.suppress(Exception):
-                    await conv.ws.close(code=CLOSE_GOING_AWAY, reason="server shutdown")
+            await drain(state)
             loader.cancel()
             lag.cancel()
             if state.pipeline:
@@ -489,7 +511,7 @@ def create_app(
 
     @app.get("/readyz")
     async def readyz() -> JSONResponse:
-        body = {
+        body: dict[str, Any] = {
             "ready": state.ready,
             "draining": state.draining,
             "sessions": len(state.conversations),
@@ -497,6 +519,13 @@ def create_app(
         }
         if state.startup_error:
             body["error"] = state.startup_error
+        try:
+            await asyncio.wait_for(state.store.ping(), 2.0)
+            body["store"] = "ok"
+        except Exception as exc:
+            # Sessions still work without the store (no resume, extractive
+            # summaries only), so this is reported, not fatal.
+            body["store"] = f"unavailable: {type(exc).__name__}"
         if state.engines is not None:
             body["engines"] = {
                 "stt": getattr(state.engines.stt, "name", "?"),

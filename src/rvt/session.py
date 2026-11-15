@@ -46,6 +46,7 @@ class SessionStore(Protocol):
     async def append_turn(self, session_id: str, record: TurnRecord) -> None: ...
     async def history(self, session_id: str) -> list[TurnRecord]: ...
     async def delete(self, session_id: str) -> None: ...
+    async def ping(self) -> None: ...
 
 
 class MemorySessionStore:
@@ -69,6 +70,9 @@ class MemorySessionStore:
     async def delete(self, session_id: str) -> None:
         self._states.pop(session_id, None)
         self._history.pop(session_id, None)
+
+    async def ping(self) -> None:
+        return None
 
 
 class RedisSessionStore:
@@ -109,6 +113,9 @@ class RedisSessionStore:
 
     async def delete(self, session_id: str) -> None:
         await self.r.delete(*self._keys(session_id))
+
+    async def ping(self) -> None:
+        await self.r.ping()
 
 
 def make_store(redis_url: str = "", ttl: int = 6 * 3600) -> SessionStore:

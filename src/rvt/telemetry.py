@@ -79,6 +79,11 @@ class Metrics:
             ["result"],
             registry=r,
         )
+        self.store_errors = Counter(
+            "rvt_store_errors_total",
+            "Session store (Redis) operations that failed",
+            registry=r,
+        )
         self.loop_lag = Histogram(
             "rvt_event_loop_lag_seconds",
             "How late the event loop runs a 50 ms timer (blocking work on it)",
