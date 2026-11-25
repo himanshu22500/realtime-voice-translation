@@ -2,7 +2,8 @@
 
 - ``NllbTranslator``: NLLB-200 distilled 600M (one model, any pair of 200
   languages) on CTranslate2. On Apple Silicon it runs on the GPU through
-  CTranslate2's MPS backend in float16; elsewhere int8 on the CPU.
+  CTranslate2's MPS backend (int8 weights, float16 compute); elsewhere int8
+  on the CPU.
   Weights: CC-BY-NC-4.0 (Meta), the pre-converted int8 checkpoint
   ``JustFrederik/nllb-200-distilled-600M-ct2-int8``.
 - ``LLMTranslator``: an LLM with the glossary in the prompt. Seconds per call,

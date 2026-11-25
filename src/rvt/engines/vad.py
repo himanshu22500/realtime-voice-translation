@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from ..audio import SAMPLE_RATE, pcm16_to_float
+from ..retry import retry_sync
 
 SILERO_URL = (
     "https://github.com/snakers4/silero-vad/raw/v5.1.2/src/silero_vad/data/"
@@ -31,7 +32,12 @@ def download_silero(models_dir: Path) -> Path:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
-        urllib.request.urlretrieve(SILERO_URL, tmp)
+        retry_sync(
+            lambda: urllib.request.urlretrieve(SILERO_URL, tmp),
+            attempts=4,
+            retry_on=(OSError,),
+            what="silero download",
+        )
         tmp.rename(path)
     return path
 
