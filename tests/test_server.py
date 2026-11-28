@@ -168,15 +168,17 @@ def test_api_key_auth():
         assert client.get("/metrics", headers={"X-API-Key": "k1"}).status_code == 200
         assert client.get("/healthz").status_code == 200  # probes stay open
 
-        with pytest.raises(WebSocketDisconnect) as err:
-            with client.websocket_connect("/v1/stream"):
-                pass
+        # Accepted, then closed with 1008, so the client sees why.
+        with client.websocket_connect("/v1/stream") as ws:
+            with pytest.raises(WebSocketDisconnect) as err:
+                ws.receive_text()
         assert err.value.code == 1008
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(
-                "/v1/stream", headers={"Authorization": "Bearer wrong"}
-            ):
-                pass
+        with client.websocket_connect(
+            "/v1/stream", headers={"Authorization": "Bearer wrong"}
+        ) as ws:
+            with pytest.raises(WebSocketDisconnect) as err:
+                ws.receive_text()
+        assert err.value.code == 1008
 
         for kwargs in (
             {"url": "/v1/stream", "headers": {"X-API-Key": "k1"}},

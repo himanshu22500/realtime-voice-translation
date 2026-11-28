@@ -99,6 +99,9 @@ class Conversation:
         self._background: set[asyncio.Task] = set()
         self.closed = False
         self.busy = False  # a turn is in the pipeline right now
+        # This connection's turns, so a handover still works if the store
+        # (Redis) is unreachable.
+        self.local_history: list[TurnRecord] = []
 
     @property
     def idle(self) -> bool:
@@ -224,6 +227,14 @@ class Conversation:
                 self.busy = False
             if outcome.status == "completed":
                 self.state.turns += 1
+                record = TurnRecord(
+                    turn=turn.turn,
+                    source_lang=state.source_lang,
+                    target_lang=state.target_lang,
+                    source_text=outcome.source_text,
+                    target_text=outcome.target_text,
+                )
+                self.local_history.append(record)
                 _LOG.info(
                     "turn completed",
                     extra=self._log_extra(
@@ -233,16 +244,7 @@ class Conversation:
                 # The history is for the handover summary; a store outage
                 # must not stop the conversation itself.
                 try:
-                    await self.app.store.append_turn(
-                        self.state.id,
-                        TurnRecord(
-                            turn=turn.turn,
-                            source_lang=state.source_lang,
-                            target_lang=state.target_lang,
-                            source_text=outcome.source_text,
-                            target_text=outcome.target_text,
-                        ),
-                    )
+                    await self.app.store.append_turn(self.state.id, record)
                     await self.app.store.save(self.state)
                 except Exception:
                     self.app.metrics.store_errors.inc()
@@ -333,7 +335,14 @@ class Conversation:
         )
 
     async def _handover(self, language: str | None) -> None:
-        history = await self.app.store.history(self.state.id)
+        try:
+            history = await self.app.store.history(self.state.id)
+        except Exception:
+            self.app.metrics.store_errors.inc()
+            _LOG.exception("store read failed; summarising this connection only")
+            history = []
+        if len(history) < len(self.local_history):
+            history = list(self.local_history)
         lang = get_language(language).code if language else self.state.source_lang
         with self.app.tracer.start_as_current_span("handover.summary"):
             text, source = await summarize(
@@ -379,7 +388,15 @@ async def _open_session(
 
     settings = app.settings
     session_id = str(params.get("session_id") or "").strip()[:64]
-    state = await app.store.load(session_id) if session_id else None
+    state = None
+    if session_id:
+        try:
+            state = await app.store.load(session_id)
+        except Exception:  # store down: start fresh, in memory
+            app.metrics.store_errors.inc()
+            _LOG.exception(
+                "session store load failed", extra={"session_id": session_id}
+            )
     if state is None:
         state = SessionState(
             source_lang=settings.source_lang, target_lang=settings.target_lang
@@ -400,7 +417,11 @@ async def _open_session(
         state.glossaries[state.pair] = {
             str(k).strip(): str(v).strip() for k, v in glossary.items()
         }
-    await app.store.save(state)
+    try:
+        await app.store.save(state)
+    except Exception:
+        app.metrics.store_errors.inc()
+        _LOG.exception("session store save failed", extra={"session_id": state.id})
     return state, pending_audio
 
 
@@ -549,6 +570,9 @@ def create_app(
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:
         if not _authorized(settings, ws.headers, ws.query_params):
+            # Accept first: a close before accept becomes an HTTP 403 and the
+            # client never sees the reason.
+            await ws.accept()
             await ws.close(code=CLOSE_POLICY, reason="invalid or missing API key")
             return
         await ws.accept()
