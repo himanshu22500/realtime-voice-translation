@@ -38,10 +38,10 @@ with a `type`. Unknown `type`s get an `error` event; the socket stays open.
 | `ready` | `session_id`, `source_lang`, `target_lang`, `input_sample_rate` (16000), `glossary` |
 | `vad` | `event` (`speech_start` / `speech_end`), `turn` |
 | `transcript` | `turn`, `text`, `language` |
-| `translation` | `turn`, `text`, `source_lang`, `target_lang`, `glossary` (`{"applied": [...], "missed": [...]}`) |
+| `translation` | `turn`, `text`, `source_lang`, `target_lang`, `glossary` (`{"applied": [...], "missed": [...], "repaired": [...]}`; `repaired` ⊆ `applied`, fixed by the LLM) |
 | `audio_start` | `turn`, `sample_rate`, `encoding` (`pcm_s16le`) |
 | `audio_end` | `turn` |
-| `turn_dropped` | `turn`, `reason` (e.g. nothing was recognised) |
+| `turn_dropped` | `turn`, `reason`: `no speech recognised`, `overloaded` (backpressure), `timeout`, `draining`, `error: …` |
 | `turn_metrics` | `turn`, `timings_ms` (see below) |
 | `config` | `source_lang`, `target_lang` |
 | `glossary` | `source_lang`, `target_lang`, `terms` |
@@ -60,7 +60,8 @@ All measured on the server, in milliseconds:
   hangover).
 - `stt_queue`, `stt`: wait for the STT worker, then decoding.
 - `mt_queue`, `mt`: the same for translation (batched across sessions).
-- `tts_queue`, `tts_first`: wait for a TTS worker, then the first audio chunk.
+- `tts_queue`, `tts_first`: wait for a TTS worker, then synthesis of the
+  first sentence (its audio is sent as soon as it's done).
 - `eos_to_first_audio`: last speech frame received → first translated audio
   byte sent. **The headline number** (the client measures its own version,
   including the network).

@@ -93,8 +93,8 @@ model card).
   logs a warning at startup. Set it anywhere the port is reachable from a
   network. Clients send `Authorization: Bearer <key>`, `X-API-Key: <key>` or
   `?api_key=<key>` (browsers can't set headers on a WebSocket). Keys are
-  compared in constant time. A rejected WebSocket is closed with code 1008;
-  a rejected HTTP call gets 401.
+  compared in constant time. A rejected WebSocket is accepted and then closed
+  with code 1008 (so browsers see the reason); a rejected HTTP call gets 401.
 - Protected: `/v1/stream`, `/v1/languages`, and `/metrics` when
   `RVT_METRICS_PUBLIC=false`. `/healthz`, `/readyz` and the web client at `/`
   are always open.
@@ -110,34 +110,39 @@ model card).
 | Endpoint | Meaning |
 |---|---|
 | `GET /healthz` | Liveness. 200 `{"status": "ok", "version": ...}` as soon as the process serves HTTP, including while models load. Use it for restarts (the Docker `HEALTHCHECK` uses it). |
-| `GET /readyz` | Readiness. 200 only when the engines are loaded and warmed up and the server is not draining; otherwise 503. The body has `ready`, `draining`, `sessions`, `max_sessions`, the engine names, and `error` if engine startup failed. Route traffic on it. |
+| `GET /readyz` | Readiness. 200 only when the engines are loaded and warmed up and the server is not draining; otherwise 503. The body has `ready`, `draining`, `sessions`, `max_sessions`, the engine names, `store` (`ok` or `unavailable: …`, from a 2 s ping) and `error` if engine startup failed. Route traffic on it. |
 
 A server whose engine startup failed stays live with `/readyz` at 503 and the
-exception in `error`; fix the cause and restart it. `/readyz` does not check
-Redis.
+exception in `error`; fix the cause and restart it. A store (Redis) outage
+shows in `/readyz`'s `store` field but doesn't make the server unready:
+sessions keep working without it (see Troubleshooting).
 
 A WebSocket opened while the server is not ready, or while it's draining, gets
 an `error` event and close code 1013 (try again later).
 
 ## Graceful shutdown
 
-On SIGTERM (the image's stop signal) uvicorn stops accepting connections and
-sends every open WebSocket a close frame with code 1012 (service restart);
-a turn that is mid-pipeline on such a session is not delivered. Uvicorn then
-waits up to `RVT_SHUTDOWN_GRACE_S` (default 10 s) for the connection tasks to
-finish and runs the app's shutdown: it marks the server draining
-(`/readyz` → 503), waits up to `RVT_SHUTDOWN_GRACE_S` for any session that
-still has queued turns, closes what's left with 1001 (going away) and stops
-the model thread pools.
+`rvt serve` handles the first SIGTERM/SIGINT itself, before uvicorn closes
+any connection:
 
-So for a rollout without lost turns, drain at the load balancer, not with the
-signal: stop routing new sessions to the instance, wait for its
-`rvt_sessions_active` to reach 0 (or for a deadline), then send SIGTERM.
-Give the orchestrator more time than `2 × RVT_SHUTDOWN_GRACE_S` before it
-kills the process (compose uses `stop_grace_period: 20s`; on Kubernetes set
-`terminationGracePeriodSeconds` and a `preStop` hook). Clients should
-reconnect on 1012/1001/1013 with their `session_id`; with Redis they resume on
-any instance (see below).
+1. The server goes into draining: `/readyz` → 503, new WebSockets get close
+   code 1013, and a turn that ends now is answered with
+   `turn_dropped: draining`.
+2. Turns already queued or running finish and their audio is delivered, for
+   up to `RVT_SHUTDOWN_GRACE_S` (default 10 s).
+3. Every session is closed with 1001 (going away), then uvicorn shuts down
+   and the model thread pools stop.
+
+A second signal exits immediately. (Running the app under a bare `uvicorn`
+command skips step 1–2: uvicorn closes WebSockets with 1012 at once and a
+turn mid-pipeline is lost. Use `rvt serve`.)
+
+For rollouts, also stop routing new sessions to the instance at the load
+balancer first. Give the orchestrator more time than
+`RVT_SHUTDOWN_GRACE_S` plus a few seconds before it kills the process
+(compose uses `stop_grace_period: 20s`; on Kubernetes set
+`terminationGracePeriodSeconds`). Clients should reconnect on 1001/1013 with
+their `session_id`; with Redis they resume on any instance (see below).
 
 ## Capacity and backpressure
 
@@ -148,7 +153,7 @@ any instance (see below).
 | `RVT_TURN_TIMEOUT_S` | 30 | One turn through STT → MT → TTS; past it the turn is dropped (reason `timeout`). |
 | `RVT_IDLE_TIMEOUT_S` | 60 | No message from the client: the session is closed. Clients should stream silence or send `ping`. |
 | `RVT_MAX_MESSAGE_BYTES` | 65536 | Largest WebSocket message. |
-| `RVT_STT_WORKERS`, `RVT_MT_WORKERS`, `RVT_TTS_WORKERS` | 1, 1, 2 | Threads per stage. All sessions in a process share one model per stage; extra workers only help if the engine runs calls in parallel (`mlx` Whisper serializes on a lock; faster-whisper and CTranslate2 accept parallel calls, each with its own CPU threads). |
+| `RVT_STT_WORKERS`, `RVT_MT_WORKERS`, `RVT_TTS_WORKERS` | 1, 1, 2 | Threads per stage. All sessions in a process share one model per stage. `mlx` Whisper serializes on a lock, so more STT workers only help faster-whisper. MT runs one batch at a time by design (continuous batching across sessions), so `RVT_MT_WORKERS` > 1 doesn't add parallelism; raise `RVT_MT_MAX_BATCH` instead. |
 | `RVT_MT_MAX_BATCH` | 16 | Translation is batched across sessions; the batch size is `rvt_mt_batch_size`. |
 
 `RVT_MAX_SESSIONS` is a ceiling, not a capacity: the real limit is how many
@@ -187,6 +192,7 @@ session limit below the point where p95 latency breaks your budget.
 | `rvt_mt_batch_size` | histogram | | Sentences per translation batch |
 | `rvt_glossary_terms_total` | counter | `result` (`applied`, `missed`) | Glossary terms seen in source text |
 | `rvt_event_loop_lag_seconds` | histogram | | How late a 50 ms timer fires on the event loop |
+| `rvt_store_errors_total` | counter | | Session store (Redis) operations that failed |
 
 Server-side latency starts when the last speech frame *arrives*; the client
 also pays the network on both legs, so the client-measured number (load test)
@@ -283,11 +289,12 @@ extra not installed (`uv sync --extra models`). Out-of-memory kills during
 startup show up as container restarts with no Python traceback; give the
 container more memory or pick a smaller `RVT_STT_MODEL`.
 
-**Redis is down.** Opening a session needs Redis (the session is saved
-before `ready` is sent), so new sessions fail. On sessions already open, the
-next store write fails: a `config` or `glossary` message closes the
-connection, and a completed turn stops that session's turn worker, so its
-later turns are shed. The log shows Redis connection errors. `/healthz` and
-`/readyz` stay green because they don't check Redis; alert on a drop in
-`rvt_turns_total{outcome="completed"}` or a rise in `shed` instead. Restore
-Redis and reconnect clients with their `session_id`.
+**Redis is down.** Translation keeps working; what's lost is persistence.
+New sessions start fresh in memory (a `session_id` can't be resumed), store
+writes after each turn and on `config`/`glossary` fail and are counted in
+`rvt_store_errors_total` (a `config`/`glossary` change still applies, and the
+client gets an `error` "session store unavailable"), and a handover
+summarises only the current connection's turns. `/readyz` shows
+`"store": "unavailable: …"` but stays 200. Alert on
+`rate(rvt_store_errors_total[5m]) > 0`. Restore Redis; clients that
+reconnect afterwards get persistence back.
