@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     tts_engine: Literal["piper", "say", "auto", "stub"] = "auto"
 
     # Worker threads per stage.
+    # VAD threads. 0: VAD runs on the event loop, frame by frame (cheapest
+    # with few sessions). N: each audio message's frames go to a pool of N
+    # threads (onnxruntime releases the GIL), so the loop stays free.
+    vad_workers: int = Field(0, ge=0, le=16)
     stt_workers: int = Field(1, ge=1, le=16)
     mt_workers: int = Field(1, ge=1, le=16)
     tts_workers: int = Field(2, ge=1, le=16)

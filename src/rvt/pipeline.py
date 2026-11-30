@@ -202,6 +202,9 @@ class Pipeline:
         self.tracer = tracer
         self.llm = llm
         self.stt_runner = StageRunner("stt", settings.stt_workers)
+        self.vad_runner = (
+            StageRunner("vad", settings.vad_workers) if settings.vad_workers else None
+        )
         self.mt_runner = StageRunner("mt", settings.mt_workers)
         self.tts_runner = StageRunner("tts", settings.tts_workers)
         self.mt = MTBatcher(
@@ -215,6 +218,8 @@ class Pipeline:
         await self.mt.close()
         for runner in (self.stt_runner, self.mt_runner, self.tts_runner):
             runner.shutdown()
+        if self.vad_runner:
+            self.vad_runner.shutdown()
 
     def _observe(self, stage: str, timing: StageTiming) -> None:
         self.metrics.stage_seconds.labels(stage, "queue").observe(timing.queue)

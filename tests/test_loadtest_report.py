@@ -29,10 +29,10 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def stub_server():
+def stub_server(request):
     port = _free_port()
     app = create_app(
-        make_settings(),
+        make_settings(**getattr(request, "param", {})),
         engines=stub_engines(stt=StubSTT(["hello there"])),
         warmup=False,
     )
@@ -118,6 +118,9 @@ def test_sentences_ship_with_the_package():
     assert len(lines) == 20 and all(lines)
 
 
+@pytest.mark.parametrize(
+    "stub_server", [{}, {"vad_workers": 2}], indirect=True, ids=["vad-loop", "vad-pool"]
+)
 async def test_run_level_against_stub_server(stub_server):
     clips = [utterance(0.5, 0.1, 0.1), utterance(0.4, 0.1, 0.1)]
     level = await loadtest.run_level(

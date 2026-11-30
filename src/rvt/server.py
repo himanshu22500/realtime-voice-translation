@@ -161,8 +161,17 @@ class Conversation:
             )
             return
         now = time.perf_counter()
-        for frame in self.reframer.push(data):
-            prob = self.vad.speech_prob(frame)
+        frames = list(self.reframer.push(data))
+        if not frames:
+            return
+        runner = self.pipeline.vad_runner
+        if runner is None:
+            probs = [self.vad.speech_prob(f) for f in frames]
+        else:
+            # Off the event loop; this session's messages are still handled
+            # in order because the receive loop awaits each one.
+            probs, _ = await runner.run(_vad_probs, self.vad, frames)
+        for frame, prob in zip(frames, probs, strict=True):
             for event in self.endpointer.push(frame, prob, now):
                 await self._on_vad_event(event)
 
@@ -423,6 +432,10 @@ async def _open_session(
         app.metrics.store_errors.inc()
         _LOG.exception("session store save failed", extra={"session_id": state.id})
     return state, pending_audio
+
+
+def _vad_probs(vad: Any, frames: list[bytes]) -> list[float]:
+    return [vad.speech_prob(f) for f in frames]
 
 
 async def drain(state: AppState) -> None:
