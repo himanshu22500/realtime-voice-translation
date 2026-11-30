@@ -428,3 +428,77 @@ async def test_run_glossary(tmp_path: Path) -> None:
 def test_smaller_subsets_are_nested() -> None:
     small, large = flores.select_ids(1012, 100, 0), flores.select_ids(1012, 150, 0)
     assert set(small) <= set(large)
+
+
+def test_parse_scale() -> None:
+    assert run.parse_scale("en-es:clean=100, en-es:phone=50") == {
+        "en-es:clean": 100,
+        "en-es:phone": 50,
+    }
+    with pytest.raises(ValueError):
+        run.parse_scale("en-es=100")
+
+
+async def test_judge_budget_and_cache_only(tmp_path: Path) -> None:
+    provider = FakeJudgeProvider()
+    j = judge.Judge(
+        provider, judge.JudgeCache(tmp_path / "c.jsonl"), batch_size=2, max_calls=1
+    )
+    scores = await j.score(_items(4), "en", "es")
+    assert len(provider.prompts) == 1 and j.calls == 1
+    assert sum(v is None for v in scores.values()) == 2  # second batch: no budget
+    again = await j.score(_items(4), "en", "es", cache_only=True)
+    assert again == scores and len(provider.prompts) == 1
+
+
+async def test_run_flores_scale_and_judge_subset(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "flores").mkdir()
+    (tmp_path / "flores" / "flores200_dataset.tar.gz").write_bytes(_fake_tarball())
+
+    async def fake_session(url, utterances, *, source_lang, target_lang, **kw):
+        res = SessionResult(session_id="s")
+        for i, ref in enumerate(kw["references"]):
+            utt = UtteranceResult(index=i, reference=ref, turns=[i], completed=True)
+            utt.transcript, utt.translation = "english sentence", ref
+            res.utterances.append(utt)
+        return res
+
+    monkeypatch.setattr(run, "run_session", fake_session)
+    cfg = run.FloresConfig(
+        pairs=[("en", "es"), ("en", "de")],
+        name="s",
+        n=12,
+        conditions=["clean", "phone"],
+        phone_pairs=[("en", "es")],
+        scale={"en-es:phone": 6, "en-de:clean": 8},
+        judge_n={"en-es:clean": 4},
+        judge_text_cached_only=True,
+        flores_dir=tmp_path / "flores",
+        audio_dir=tmp_path / "audio",
+        runs_dir=tmp_path / "runs",
+        results_dir=tmp_path / "results",
+    )
+    provider = FakeJudgeProvider()
+    j = judge.Judge(provider, judge.JudgeCache(tmp_path / "jc.jsonl"))
+    _, payload = await run.run_flores(
+        cfg,
+        judge=j,
+        make_translator=UpperMT,
+        render=lambda text, lang, rate: (np.zeros(1600, dtype=np.float32), 16000),
+        server_info=lambda url: {},
+    )
+    scale = payload["meta"]["scale"]
+    assert scale["en-es"] == {
+        "clean": {"n": 12, "judged": 4},
+        "phone": {"n": 6, "judged": 0},
+    }
+    assert scale["en-de"] == {"clean": {"n": 8, "judged": 0}}
+    es = payload["metrics"]["en-es"]
+    assert es["clean"]["judge_n"] == 4 and len(provider.prompts) == 1
+    # Text-only judged from the cache only: nothing cached → no scores.
+    assert es["clean"]["text_only_judge_n"] == 0
+    assert "judge_mean" not in es["phone"]
+    assert es["phone"]["clean_same_ids"]["n"] == 6
+    assert payload["metrics"]["en-de"]["clean"]["n"] == 8
+    phone_ids = flores.select_ids(30, 6, 0)
+    assert set(phone_ids) <= set(payload["meta"]["sentence_ids"])

@@ -46,6 +46,22 @@ LEAD_SILENCE_S = 0.3  # before each utterance, so the VAD's pre-roll has room
 MT_BATCH = 16
 
 
+def parse_scale(text: str) -> dict[str, int]:
+    """``en-es:clean=100,en-es:phone=50`` → ``{"en-es:clean": 100, ...}``."""
+    out = {}
+    for item in text.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        key, sep, value = item.partition("=")
+        pair, colon, condition = key.strip().partition(":")
+        if not sep or not colon:
+            raise ValueError(f"bad scale {item!r}: use pair:condition=n")
+        parse_pairs(pair)
+        out[f"{pair}:{condition}"] = int(value)
+    return out
+
+
 def parse_pairs(text: str) -> list[tuple[str, str]]:
     pairs = []
     for item in text.split(","):
@@ -91,6 +107,23 @@ class FloresConfig:
     results_dir: Path = RESULTS_DIR
     # How the server under test was started (recorded in the result).
     server_note: str = ""
+    # Per pair and condition ("en-es:phone"): sentences to run, overriding
+    # ``n`` (always the first ones of the same seeded order, so nested).
+    scale: dict[str, int] = field(default_factory=dict)
+    # Per pair and condition: how many of those sentences to judge (first of
+    # the seeded order). Empty: judge every one. Missing key: judge none.
+    judge_n: dict[str, int] = field(default_factory=dict)
+    # Judge the text-only output only from the cache (no new LLM calls).
+    judge_text_cached_only: bool = False
+
+    def n_for(self, pair: tuple[str, str], condition: str) -> int:
+        return self.scale.get(f"{pair_name(pair)}:{condition}", self.n)
+
+    def judged_for(self, pair: tuple[str, str], condition: str) -> int | None:
+        """How many to judge; None: all of them."""
+        if not self.judge_n:
+            return None
+        return self.judge_n.get(f"{pair_name(pair)}:{condition}", 0)
 
     def conditions_for(self, pair: tuple[str, str]) -> list[str]:
         out = []
@@ -332,6 +365,7 @@ def score_condition(
     metrics.update(_judge_stats(loop_judge))
     metrics["text_only_chrf"] = text.chrf
     metrics["text_only_bleu"] = text.bleu
+    metrics["text_only_ids"] = "same sentence ids as the speech loop"
     text_stats = _judge_stats(text_judge)
     for key, value in text_stats.items():
         metrics[f"text_only_{key}"] = value
@@ -376,7 +410,12 @@ async def run_flores(
         lang: flores.load_split(root, get_language(lang).nllb) for lang in languages
     }
     total = len(next(iter(corpus.values())))
-    ids = flores.select_ids(total, cfg.n, cfg.seed)
+    plan = {
+        (pair, cond): flores.select_ids(total, cfg.n_for(pair, cond), cfg.seed)
+        for pair in cfg.pairs
+        for cond in cfg.conditions_for(pair)
+    }
+    ids = sorted({sid for chosen in plan.values() for sid in chosen})
     data = {
         pair: {
             "source": {sid: corpus[pair[0]][sid] for sid in ids},
@@ -389,60 +428,103 @@ async def run_flores(
     text_rows = text_baseline(cfg, data, make_translator)
 
     judge_tasks: dict[tuple[tuple[str, str], str], asyncio.Task] = {}
-    if judge is not None and cfg.judge and cfg.judge_text:
-        for pair in cfg.pairs:
-            judge_tasks[(pair, "text")] = asyncio.create_task(
-                judge.score(_judge_items(text_rows[pair]), *pair)
+    judged_ids: dict[tuple[tuple[str, str], str], list[int]] = {}
+
+    def start_judging(pair, condition, rows) -> None:
+        if judge is None or not cfg.judge:
+            return
+        k = cfg.judged_for(pair, condition)
+        chosen = (
+            plan[(pair, condition)]
+            if k is None
+            else (flores.select_ids(total, k, cfg.seed) if k else [])
+        )
+        chosen = [sid for sid in chosen if sid in rows]
+        if not chosen:
+            return
+        judged_ids[(pair, condition)] = chosen
+        judge_tasks[(pair, condition)] = asyncio.create_task(
+            judge.score(_judge_items({s: rows[s] for s in chosen}), *pair)
+        )
+        if cfg.judge_text:  # the text-only output, on the same sentences
+            judge_tasks[(pair, f"text:{condition}")] = asyncio.create_task(
+                judge.score(
+                    _judge_items({s: text_rows[pair][s] for s in chosen}),
+                    *pair,
+                    cache_only=cfg.judge_text_cached_only,
+                )
             )
 
     # 2. The speech loop, pair by pair; each pair's judging overlaps the next.
     loop_rows: dict[tuple[tuple[str, str], str], dict[int, dict[str, Any]]] = {}
     for pair in cfg.pairs:
         for condition in cfg.conditions_for(pair):
+            chosen = plan[(pair, condition)]
+            texts = {
+                key: {sid: data[pair][key][sid] for sid in chosen}
+                for key in ("source", "reference")
+            }
             kwargs: dict[str, Any] = {"render": render} if render is not None else {}
             paths = await asyncio.to_thread(
                 audio_gen.ensure_audio,
-                data[pair]["source"],
+                texts["source"],
                 pair[0],
                 condition,
                 directory=cfg.audio_dir,
                 **kwargs,
             )
-            rows = await speech_loop(cfg, pair, condition, data[pair], paths)
+            rows = await speech_loop(cfg, pair, condition, texts, paths)
             loop_rows[(pair, condition)] = rows
-            if judge is not None and cfg.judge:
-                judge_tasks[(pair, condition)] = asyncio.create_task(
-                    judge.score(_judge_items(rows), *pair)
-                )
+            start_judging(pair, condition, rows)
 
     judged = {key: await task for key, task in judge_tasks.items()}
 
     metrics: dict[str, dict[str, Any]] = {}
+    scale: dict[str, dict[str, Any]] = {}
     for (pair, condition), rows in loop_rows.items():
+        chosen = plan[(pair, condition)]
         scores = judged.get((pair, condition))
+        path = cfg.runs_dir / cfg.name / f"{pair_name(pair)}-{condition}.jsonl"
         if scores is not None:  # per-sentence judge scores next to the outputs
-            path = cfg.runs_dir / cfg.name / f"{pair_name(pair)}-{condition}.jsonl"
-            merged = [
-                {**rows[sid], "judge": scores.get(str(sid))} for sid in sorted(rows)
-            ]
+            stored = read_jsonl(path)
+            for sid, score in scores.items():
+                stored[int(sid)]["judge"] = score
             path.write_text(
-                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in merged),
+                "".join(
+                    json.dumps(stored[sid], ensure_ascii=False) + "\n"
+                    for sid in sorted(stored)
+                ),
                 encoding="utf-8",
             )
-        metrics.setdefault(pair_name(pair), {})[condition] = score_condition(
+        m = score_condition(
             pair,
-            ids,
+            chosen,
             rows,
             text_rows[pair],
             scores,
-            judged.get((pair, "text")),
+            judged.get((pair, f"text:{condition}")),
         )
+        if scores is not None:
+            m["judged_ids"] = "first judge_n of the seeded order (meta.scale)"
+        clean = loop_rows.get((pair, "clean"))
+        if condition != "clean" and clean and all(s in clean for s in chosen):
+            # The clean run on exactly these sentences: the channel's cost.
+            same = score_condition(pair, chosen, clean, text_rows[pair], None, None)
+            m["clean_same_ids"] = {
+                k: same[k] for k in ("n", "completion_rate", "chrf", "bleu", "wer")
+            }
+        metrics.setdefault(pair_name(pair), {})[condition] = m
+        scale.setdefault(pair_name(pair), {})[condition] = {
+            "n": len(chosen),
+            "judged": len(judged_ids.get((pair, condition), [])),
+        }
 
     voices = {lang: get_language(lang).say_voice for lang in languages}
     meta = run_metadata(
         settings,
         dataset=flores.FLORES_DATASET,
         seed=cfg.seed,
+        scale=scale,
         sentence_ids=ids,
         server=server_info(cfg.url),
         test_audio={
@@ -455,6 +537,7 @@ async def run_flores(
             {
                 "model": judge.provider.model,
                 "calls": judge.calls,
+                "cache_hits": judge.cache_hits,
                 "failed_batches": judge.failed_batches,
                 "cost_usd": round(judge.cost_usd, 4),
             }
@@ -466,6 +549,9 @@ async def run_flores(
     params = {
         "pairs": [pair_name(p) for p in cfg.pairs],
         "n": cfg.n,
+        "scale": cfg.scale,
+        "judge_n": cfg.judge_n,
+        "judge_text_cached_only": cfg.judge_text_cached_only,
         "conditions": cfg.conditions,
         "phone_pairs": (
             None if cfg.phone_pairs is None else [pair_name(p) for p in cfg.phone_pairs]
@@ -485,6 +571,18 @@ async def run_flores(
             "completion_rate": "sentences whose turns all came back",
         },
         "outputs": str(cfg.runs_dir / cfg.name),
+        "scale_up": (
+            f"rvt eval flores --name {cfg.name} --pairs "
+            f"{','.join(pair_name(p) for p in cfg.pairs)} --n 150 "
+            f"--seed {cfg.seed} --conditions {','.join(cfg.conditions)}"
+            + (
+                f" --phone-pairs {','.join(pair_name(p) for p in cfg.phone_pairs)}"
+                if cfg.phone_pairs
+                else ""
+            )
+            + " (no --scale / --judge-n: every pair at n=150, everything judged;"
+            " sentences and judgements already done are reused from the cache)"
+        ),
     }
     payload = {"meta": meta, "params": params, "metrics": metrics}
     path = write_result("eval", payload, name=cfg.name, directory=cfg.results_dir)

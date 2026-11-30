@@ -53,6 +53,21 @@ def flores_cmd(
     start_timeout_s: float = typer.Option(
         30.0, help="Max wait for the VAD to hear an utterance (server lag)."
     ),
+    scale: str = typer.Option(
+        "",
+        help="Per pair:condition sentence counts overriding --n, "
+        "e.g. en-es:clean=100,en-es:phone=50.",
+    ),
+    judge_n: str = typer.Option(
+        "",
+        help="Per pair:condition how many to judge, e.g. en-es:clean=50 "
+        "(others: none). Empty: judge everything.",
+    ),
+    judge_concurrency: int = typer.Option(3, help="Judge calls at once."),
+    judge_max_calls: int = typer.Option(0, help="Hard cap on judge calls (0: none)."),
+    judge_text_cached_only: bool = typer.Option(
+        False, help="Judge the text-only output from the cache only."
+    ),
     server_note: str = typer.Option(
         "", help="How the server was started (recorded in the result)."
     ),
@@ -64,7 +79,7 @@ def flores_cmd(
     """FLORES-200 devtest: text-only MT vs the full speech loop."""
     from ..llm import make_provider
     from .judge import Judge, JudgeCache
-    from .run import FloresConfig, parse_pairs, run_flores
+    from .run import FloresConfig, parse_pairs, parse_scale, run_flores
 
     settings = _setup()
     cfg = FloresConfig(
@@ -82,6 +97,9 @@ def flores_cmd(
         judge_text=judge_text,
         server_note=server_note,
         start_timeout_s=start_timeout_s,
+        scale=parse_scale(scale),
+        judge_n=parse_scale(judge_n),
+        judge_text_cached_only=judge_text_cached_only,
     )
     judge_obj = (
         Judge(
@@ -91,6 +109,8 @@ def flores_cmd(
                 timeout=max(settings.llm_timeout_s, 300),
             ),
             JudgeCache(),
+            concurrency=judge_concurrency,
+            max_calls=judge_max_calls or None,
         )
         if judge
         else None

@@ -16,6 +16,15 @@ rvt eval flores --name flores-devtest \
   --url ws://127.0.0.1:8765/v1/stream --sessions 8 --speed 3
 ```
 
+**Scale and budget.** `--scale en-es:clean=100,en-es:phone=50` overrides `--n`
+per pair and condition (always the first sentences of the same seeded order);
+`--judge-n en-es:clean=50` judges only that many (others: none);
+`--judge-max-calls` is a hard cap on judge calls, `--judge-concurrency` limits
+parallel calls, and `--judge-text-cached-only` scores the text-only output from
+the judge cache without new calls. The result records the scale per pair
+(`meta.scale`: sentences run, sentences judged) and the command to scale up
+(`params.scale_up`); scaling up reuses every cached sentence and judgement.
+
 **Data.** [FLORES-200](https://github.com/facebookresearch/flores/tree/main/flores200)
 devtest (Meta; licence **CC-BY-SA 4.0**), downloaded on first use from
 `https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz` into
@@ -48,6 +57,12 @@ smaller subset is contained in a larger one with the same seed.
 
 Every sentence counts: a turn that never came back scores as an empty
 translation and an empty transcript, so drops lower chrF, BLEU and the judge.
+
+Text-only scores are always computed on exactly the sentence ids of the
+speech-loop run they sit next to (`text_only_ids`), so the comparison is
+like-for-like. For a non-clean condition, `clean_same_ids` repeats the clean
+run's scores on exactly the same sentences, so the channel's cost is read off
+directly.
 
 The text-only path uses the speech-loop's MT engine (NLLB-200 distilled 600M,
 greedy), so the gap between the two is the ASR (and the `say` voice), not a

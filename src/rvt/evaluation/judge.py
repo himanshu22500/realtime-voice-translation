@@ -107,6 +107,14 @@ class BadJudgement(LLMError):
     pass
 
 
+class OverBudget(LLMError):
+    """Not retried: the call budget is spent."""
+
+
+class _Transient(LLMError):
+    pass
+
+
 def build_prompt(items: list[JudgeItem], source_lang: str, target_lang: str) -> str:
     src, tgt = get_language(source_lang).name, get_language(target_lang).name
     payload = [
@@ -153,6 +161,7 @@ class Judge:
         concurrency: int = CONCURRENCY,
         attempts: int = 4,
         backoff_base: float = 2.0,
+        max_calls: int | None = None,
     ) -> None:
         self.provider = provider
         self.cache = cache
@@ -161,7 +170,9 @@ class Judge:
         self.backoff_base = backoff_base
         # Shared by every score() call, so concurrent pairs stay within it.
         self._slots = asyncio.Semaphore(concurrency)
+        self.max_calls = max_calls  # a hard budget on LLM calls
         self.calls = 0
+        self.cache_hits = 0
         self.failed_batches = 0
         self.cost_usd = 0.0
 
@@ -178,10 +189,15 @@ class Judge:
 
         async def call() -> dict[str, int]:
             async with self._slots:
+                if self.max_calls is not None and self.calls >= self.max_calls:
+                    raise OverBudget(f"judge call budget ({self.max_calls}) used up")
                 self.calls += 1
-                result = await self.provider.complete(
-                    prompt, system=SYSTEM, json_schema=SCHEMA
-                )
+                try:
+                    result = await self.provider.complete(
+                        prompt, system=SYSTEM, json_schema=SCHEMA
+                    )
+                except LLMError as exc:  # timeouts, CLI errors: retried
+                    raise _Transient(str(exc)) from exc
             self.cost_usd += result.cost_usd
             return parse_scores(result.structured, ids)
 
@@ -190,16 +206,22 @@ class Judge:
             attempts=self.attempts,
             base=self.backoff_base,
             cap=60.0,
-            retry_on=(LLMError,),
+            retry_on=(BadJudgement, _Transient),
             what="judge batch",
         )
         return {items[int(k) - 1].id: v for k, v in scores.items()}
 
     async def score(
-        self, items: list[JudgeItem], source_lang: str, target_lang: str
+        self,
+        items: list[JudgeItem],
+        source_lang: str,
+        target_lang: str,
+        *,
+        cache_only: bool = False,
     ) -> dict[str, int | None]:
-        """Score per item id; None where the judge failed after retries.
-        An empty hypothesis scores 0 without a call (rubric: empty → 0)."""
+        """Score per item id; None where the judge failed after retries (or,
+        with ``cache_only``, where nothing was cached). An empty hypothesis
+        scores 0 without a call (rubric: empty → 0)."""
         model = self.provider.model
         out: dict[str, int | None] = {}
         todo: dict[str, JudgeItem] = {}  # cache key → one item to send
@@ -213,7 +235,8 @@ class Judge:
             cached = self.cache.get(key)
             if cached is not None:
                 out[it.id] = cached
-            else:
+                self.cache_hits += 1
+            elif not cache_only:
                 todo.setdefault(key, it)
         pending = list(todo.items())
         batches = [
