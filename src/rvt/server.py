@@ -545,8 +545,11 @@ def create_app(
 
     @app.get("/readyz")
     async def readyz() -> JSONResponse:
+        # One snapshot: warm-up can finish during the store ping below, and the
+        # body and the status code must agree.
+        ready = state.ready
         body: dict[str, Any] = {
-            "ready": state.ready,
+            "ready": ready,
             "draining": state.draining,
             "sessions": len(state.conversations),
             "max_sessions": settings.max_sessions,
@@ -566,7 +569,7 @@ def create_app(
                 "mt": getattr(state.engines.mt, "name", "?"),
                 "tts": getattr(state.engines.tts, "name", "?"),
             }
-        return JSONResponse(body, status_code=200 if state.ready else 503)
+        return JSONResponse(body, status_code=200 if ready else 503)
 
     @app.get("/metrics")
     async def metrics(request: Request) -> Response:
