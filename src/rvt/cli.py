@@ -113,6 +113,9 @@ def loadtest(
     title: str = typer.Option("", help="Heading for the README table."),
     engines: str = typer.Option("", help="Engine description for the README."),
     api_key: str = typer.Option("", envvar="RVT_LOADTEST_API_KEY"),
+    workers: int = typer.Option(
+        1, help="Load-generator processes (use several above ~16 sessions)."
+    ),
 ) -> None:
     """N concurrent real-time sessions; p50/p95 latency and completion rate."""
     from .loadtest import load_audio, run_level
@@ -137,6 +140,7 @@ def loadtest(
                 source_lang=source_lang,
                 target_lang=target_lang,
                 api_key=api_key,
+                workers=workers,
             )
         )
         summary = level.summary() | {"system_load_at_start": load}
@@ -160,6 +164,7 @@ def loadtest(
                 "turns": turns,
                 "seed": seed,
                 "ramp_s": ramp_s,
+                "workers": workers,
                 "audio_dir": str(audio_dir),
                 "clips": len(clips),
                 "source_lang": source_lang,

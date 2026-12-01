@@ -35,6 +35,7 @@ class UtteranceResult:
     first_audio_at: float | None = None
     done_at: float | None = None
     audio: bytearray = field(default_factory=bytearray)
+    audio_bytes: int = 0
     sample_rate: int = 0
     server_timings: list[dict[str, float]] = field(default_factory=list)
     glossary: dict[str, list[str]] = field(default_factory=dict)
@@ -73,7 +74,8 @@ class SessionResult:
 class _Tracker:
     """Routes server events to the utterance being played."""
 
-    def __init__(self) -> None:
+    def __init__(self, keep_audio: bool = True) -> None:
+        self.keep_audio = keep_audio
         self.current: UtteranceResult | None = None
         self.by_turn: dict[int, UtteranceResult] = {}
         self.open_turns: set[int] = set()
@@ -142,7 +144,9 @@ class _Tracker:
         # The turn that holds the end of speech is the utterance's last one.
         if utt.first_audio_at is None and self.audio_turn == max(utt.turns):
             utt.first_audio_at = time.perf_counter()
-        utt.audio.extend(data)
+        utt.audio_bytes += len(data)
+        if self.keep_audio:
+            utt.audio.extend(data)
 
 
 async def run_session(
@@ -160,6 +164,7 @@ async def run_session(
     api_key: str = "",
     handover: bool = False,
     session_id: str = "",
+    keep_audio: bool = True,
 ) -> SessionResult:
     """Stream each utterance (16 kHz float32) at ``speed``× real time, keep
     streaming silence until its turns complete, then pause ``gap_s`` and go
@@ -167,7 +172,7 @@ async def run_session(
     ``start_timeout_s``: how long after an utterance to wait for the VAD to
     report speech before moving on (raise it when the server lags behind)."""
     result = SessionResult()
-    tracker = _Tracker()
+    tracker = _Tracker(keep_audio)
     loop = asyncio.get_running_loop()
     tracker.ready = loop.create_future()
     headers = {"X-API-Key": api_key} if api_key else None

@@ -189,6 +189,36 @@ async def _scrape(metrics_url: str) -> str:
         return ""
 
 
+def _session_kwargs(seed: int, index: int, common: dict[str, Any]) -> dict[str, Any]:
+    return common | {"gap_s": rng_gap(seed, index), "keep_audio": False}
+
+
+async def _run_sessions(
+    url: str,
+    clips: list[np.ndarray],
+    indices: list[int],
+    plans: list[list[int]],
+    starts: list[float],
+    seed: int,
+    common: dict[str, Any],
+) -> list[SessionResult]:
+    async def one(index: int) -> SessionResult:
+        await asyncio.sleep(starts[index])
+        return await run_session(
+            url,
+            [clips[i] for i in plans[index]],
+            **_session_kwargs(seed, index, common),
+        )
+
+    return list(await asyncio.gather(*(one(i) for i in indices)))
+
+
+def _worker(args: tuple) -> list[SessionResult]:
+    """One load-generator process: its own event loop for a share of the
+    sessions, so the generator isn't the bottleneck it's measuring."""
+    return asyncio.run(_run_sessions(*args))
+
+
 async def run_level(
     url: str,
     clips: list[np.ndarray],
@@ -201,31 +231,54 @@ async def run_level(
     target_lang: str,
     api_key: str = "",
     turn_timeout_s: float = 30.0,
+    workers: int = 1,
 ) -> LevelResult:
+    """``workers`` > 1 spreads the sessions over that many processes."""
     rng = random.Random(seed * 1000 + sessions)
     plans = [[rng.randrange(len(clips)) for _ in range(turns)] for _ in range(sessions)]
-    starts = sorted(rng.uniform(0, ramp_s) for _ in range(sessions))
+    starts = [rng.uniform(0, ramp_s) for _ in range(sessions)]
     metrics_url = url.replace("ws://", "http://").replace("wss://", "https://")
     metrics_url = metrics_url.rsplit("/v1/", 1)[0] + "/metrics"
+    common = {
+        "source_lang": source_lang,
+        "target_lang": target_lang,
+        "api_key": api_key,
+        "turn_timeout_s": turn_timeout_s,
+    }
     before = await _scrape(metrics_url)
-
-    async def one(index: int) -> SessionResult:
-        await asyncio.sleep(starts[index])
-        return await run_session(
-            url,
-            [clips[i] for i in plans[index]],
-            source_lang=source_lang,
-            target_lang=target_lang,
-            api_key=api_key,
-            turn_timeout_s=turn_timeout_s,
-            gap_s=rng_gap(seed, index),
-        )
-
     began = time.perf_counter()
-    results = await asyncio.gather(*(one(i) for i in range(sessions)))
+    workers = max(1, min(workers, sessions))
+    if workers == 1:
+        results = await _run_sessions(
+            url, clips, list(range(sessions)), plans, starts, seed, common
+        )
+    else:
+        import multiprocessing as mp
+        from concurrent.futures import ProcessPoolExecutor
+
+        groups = [list(range(w, sessions, workers)) for w in range(workers)]
+        ctx = mp.get_context("spawn")
+        loop = asyncio.get_running_loop()
+        with ProcessPoolExecutor(workers, mp_context=ctx) as pool:
+            parts = await asyncio.gather(
+                *(
+                    loop.run_in_executor(
+                        pool,
+                        _worker,
+                        (url, clips, group, plans, starts, seed, common),
+                    )
+                    for group in groups
+                )
+            )
+        by_index = {
+            i: r
+            for group, part in zip(groups, parts, strict=True)
+            for i, r in zip(group, part, strict=True)
+        }
+        results = [by_index[i] for i in range(sessions)]
     wall = time.perf_counter() - began
     after = await _scrape(metrics_url)
-    return LevelResult(sessions, sessions * turns, list(results), wall, before, after)
+    return LevelResult(sessions, sessions * turns, results, wall, before, after)
 
 
 def rng_gap(seed: int, index: int) -> float:
