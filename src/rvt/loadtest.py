@@ -138,6 +138,9 @@ class LevelResult:
             "mt_batch_size_mean": _histogram_mean(
                 self.metrics_before, self.metrics_after, "rvt_mt_batch_size"
             ),
+            "stt_turns_by_engine": _counter_delta(
+                self.metrics_before, self.metrics_after, "rvt_stt_turns_total"
+            ),
             "event_loop_lag_p_over_50ms": _histogram_share_over(
                 self.metrics_before,
                 self.metrics_after,
@@ -161,6 +164,21 @@ def _histogram(text: str, name: str) -> tuple[dict[float, float], float, float]:
         elif line.startswith(f"{name}_count"):
             count = float(line.split()[-1])
     return buckets, total, count
+
+
+def _counter_delta(before: str, after: str, name: str) -> dict[str, int]:
+    """Per-label increase of a counter with one label over the run."""
+
+    def read(text: str) -> dict[str, float]:
+        out = {}
+        for line in text.splitlines():
+            if line.startswith(f"{name}{{"):
+                label = line.split('="', 1)[1].split('"', 1)[0]
+                out[label] = float(line.split()[-1])
+        return out
+
+    b0, b1 = read(before), read(after)
+    return {k: int(v - b0.get(k, 0.0)) for k, v in b1.items() if v > b0.get(k, 0.0)}
 
 
 def _histogram_mean(before: str, after: str, name: str) -> float | None:

@@ -43,8 +43,9 @@ class StageTiming:
 class StageRunner:
     def __init__(self, name: str, workers: int) -> None:
         self.name = name
+        self.workers = max(1, workers)
         self.executor = ThreadPoolExecutor(
-            max_workers=max(1, workers), thread_name_prefix=f"rvt-{name}"
+            max_workers=self.workers, thread_name_prefix=f"rvt-{name}"
         )
 
     async def run(self, fn: Callable[..., Any], *args: Any) -> tuple[Any, StageTiming]:
@@ -201,7 +202,10 @@ class Pipeline:
         self.metrics = metrics
         self.tracer = tracer
         self.llm = llm
-        self.stt_runner = StageRunner("stt", settings.stt_workers)
+        stt_workers = settings.stt_workers
+        if settings.stt_spillover != "none":
+            stt_workers = max(stt_workers, 2)  # primary + overflow in parallel
+        self.stt_runner = StageRunner("stt", stt_workers)
         self.vad_runner = (
             StageRunner("vad", settings.vad_workers) if settings.vad_workers else None
         )
@@ -349,7 +353,10 @@ class Pipeline:
                 )
                 stt_span.set_attribute("rvt.queue_ms", t.queue * 1000)
                 stt_span.set_attribute("rvt.chars", len(transcript.text))
+                stt_engine = transcript.engine or self.engines.stt.name
+                stt_span.set_attribute("rvt.engine", stt_engine)
             self._observe("stt", t)
+            self.metrics.stt_turns.labels(stt_engine).inc()
             timings["stt_queue"], timings["stt"] = t.queue * 1000, t.compute * 1000
             text = transcript.text.strip()
             if not text:

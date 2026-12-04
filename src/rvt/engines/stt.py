@@ -1,9 +1,11 @@
 """Speech-to-text engines (Whisper).
 
-- ``MlxWhisperSTT``: Whisper on the Apple GPU through MLX. On an M5,
-  whisper-small decodes a 3.8 s utterance in ~0.14 s (``rvt bench stt``).
+- ``MlxWhisperSTT``: Whisper on the Apple GPU through MLX. One decode at a
+  time (``rvt bench stages`` measures it).
 - ``FasterWhisperSTT``: Whisper on CTranslate2, int8 on any CPU; the portable
-  fallback (~0.9 s for the same utterance on the same machine).
+  engine, and the overflow engine for MLX.
+- ``SpilloverSTT``: a primary engine plus an overflow engine on other
+  hardware; a turn that would queue for the busy primary goes to the overflow.
 
 Whisper weights: MIT (OpenAI). Whisper is not a streaming model: the turn is
 decoded once the endpointer says it's over, which is why the turn audio is
@@ -13,6 +15,7 @@ short and the decode has to be fast.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -123,3 +126,36 @@ class FasterWhisperSTT:
             if _keep({"no_speech_prob": s.no_speech_prob, "avg_logprob": s.avg_logprob})
         ]
         return Transcript(text=" ".join(kept).strip(), language=info.language)
+
+
+class SpilloverSTT:
+    """Decode on the primary engine when it's free, else on the overflow.
+
+    MLX Whisper decodes one utterance at a time, so under load turns queue in
+    front of the GPU (the load test's ``stt_queue``). With two STT workers, a
+    turn that finds the primary busy is decoded by the overflow engine
+    (faster-whisper on the CPU) instead, and the two run in parallel. Same
+    Whisper model size on both, so the transcripts are comparable.
+    """
+
+    def __init__(self, primary: Any, overflow: Any) -> None:
+        self.primary = primary
+        self.overflow = overflow
+        self.name = f"{primary.name}+{overflow.name}"
+        self._primary_free = threading.Lock()
+
+    def transcribe(self, audio: np.ndarray, language: str | None) -> Transcript:
+        if self._primary_free.acquire(blocking=False):
+            try:
+                out = self.primary.transcribe(audio, language)
+                engine = self.primary.name
+            finally:
+                self._primary_free.release()
+        else:
+            out = self.overflow.transcribe(audio, language)
+            engine = self.overflow.name
+        return replace(out, engine=engine)
+
+    def warmup(self, audio: np.ndarray, language: str | None) -> None:
+        self.primary.transcribe(audio, language)
+        self.overflow.transcribe(audio, language)

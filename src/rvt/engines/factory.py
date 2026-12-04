@@ -27,6 +27,18 @@ def make_vad_factory(settings: Settings):
 
 
 def make_stt(settings: Settings):
+    primary = _make_one_stt(settings)
+    if settings.stt_spillover == "faster-whisper":
+        from .stt import FasterWhisperSTT, SpilloverSTT
+
+        overflow = FasterWhisperSTT(
+            settings.stt_model, threads=settings.stt_spillover_threads
+        )
+        return SpilloverSTT(primary, overflow)
+    return primary
+
+
+def _make_one_stt(settings: Settings):
     kind = settings.stt_engine
     if kind == "mlx":
         from .stt import MlxWhisperSTT

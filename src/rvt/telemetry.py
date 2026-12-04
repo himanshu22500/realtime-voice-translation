@@ -67,6 +67,12 @@ class Metrics:
             buckets=LATENCY_BUCKETS,
             registry=r,
         )
+        self.stt_turns = Counter(
+            "rvt_stt_turns_total",
+            "Turns decoded, by STT engine (spill-over shows here)",
+            ["engine"],
+            registry=r,
+        )
         self.mt_batch_size = Histogram(
             "rvt_mt_batch_size",
             "Sentences per translation batch (batched across sessions)",

@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     # threads (onnxruntime releases the GIL), so the loop stays free.
     vad_workers: int = Field(0, ge=0, le=16)
     stt_workers: int = Field(1, ge=1, le=16)
+    # A second STT engine for turns that would queue behind the busy first
+    # one (MLX decodes one at a time): faster-whisper on the CPU, same model
+    # size. The STT stage then runs at least two workers.
+    stt_spillover: Literal["none", "faster-whisper"] = "none"
+    stt_spillover_threads: int = Field(4, ge=1, le=16)
     mt_workers: int = Field(1, ge=1, le=16)
     tts_workers: int = Field(2, ge=1, le=16)
 

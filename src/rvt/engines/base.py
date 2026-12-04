@@ -18,6 +18,7 @@ import numpy as np
 class Transcript:
     text: str
     language: str  # ISO 639-1 code, detected or given
+    engine: str = ""  # which engine decoded it, when the STT has several
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,12 @@ class Engines:
     def warmup(self, languages: tuple[str, ...] = ("en", "es")) -> None:
         """Load models and run each once, so the first real turn isn't slow."""
         self.new_vad().speech_prob(b"\0\0" * self.new_vad().frame_samples)
-        self.stt.transcribe(np.zeros(16000, dtype=np.float32), languages[0])
+        silence = np.zeros(16000, dtype=np.float32)
+        warm = getattr(self.stt, "warmup", None)
+        if warm is not None:  # an STT with several engines warms each one
+            warm(silence, languages[0])
+        else:
+            self.stt.transcribe(silence, languages[0])
         self.mt.translate([MTRequest("Hello.", languages[0], languages[1])])
         for _ in self.tts.synthesize("Hello.", languages[1]):
             pass
