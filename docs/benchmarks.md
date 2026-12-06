@@ -26,8 +26,12 @@ uv run rvt serve                                  # in another terminal; wait fo
 ## Load test
 
 ```bash
-uv run rvt loadtest --sessions 1,2,4,8,16,24,32 --turns 6 --seed 0 \
-  --name sweep --title "Default stack"
+# the README's run (server started with `rvt serve`, default settings):
+uv run rvt loadtest --sessions 1,4,8,16 --turns 4 --ramp-s 4 --cooldown-s 3 \
+  --workers 2 --name default-stack
+# bigger: more levels, longer sessions, several generator processes
+uv run rvt loadtest --sessions 1,2,4,8,16,24,32 --turns 10 --seed 0 \
+  --workers 4 --name sweep --title "Default stack"
 ```
 
 **What a session does.** It opens a WebSocket, sends `start`, then streams
@@ -59,6 +63,13 @@ ticks that ran more than 50 ms late (scraped from `/metrics` before and
 after each level). The stage whose queue grows with concurrency is the
 bottleneck; growing compute at constant queue means the hardware itself is
 saturated (GPU/CPU contention).
+
+**Before/after.** Run the same command against the server started two
+ways, back to back, at similar load, under two `--name`s; the README shows
+both tables. The STT spill-over comparison was made this way
+(`default-stack` vs `stt-spillover`, `RVT_STT_SPILLOVER=faster-whisper`).
+`--workers` matters above ~16 sessions: one Python process can't pace
+dozens of real-time streams, and its lag would show up as server latency.
 
 **Scaling it up.** `--sessions` takes any list; `--turns` sets duration;
 `--audio-dir` points at any set of 16 kHz WAVs (more speakers, longer
