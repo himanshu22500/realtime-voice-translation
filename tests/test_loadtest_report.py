@@ -63,6 +63,8 @@ rvt_event_loop_lag_seconds_bucket{le="0.05"} %d
 rvt_event_loop_lag_seconds_bucket{le="+Inf"} %d
 rvt_event_loop_lag_seconds_sum 0.1
 rvt_event_loop_lag_seconds_count %d
+rvt_stt_turns_total{engine="mlx-whisper"} %d
+rvt_stt_turns_total{engine="faster-whisper"} %d
 """
 
 
@@ -84,8 +86,8 @@ def test_level_summary_percentiles_and_profile():
         turns_expected=11,
         results=[SessionResult(utterances=utts)],
         wall_s=3.0,
-        metrics_before=METRICS % (0, 0, 0, 0, 0, 0, 0),
-        metrics_after=METRICS % (2, 4, 10, 4, 18, 20, 20),
+        metrics_before=METRICS % (0, 0, 0, 0, 0, 0, 0, 3, 0),
+        metrics_after=METRICS % (2, 4, 10, 4, 18, 20, 20, 10, 4),
     )
     s = level.summary()
     assert s["turns_completed"] == 10 and s["completion_rate"] == round(10 / 11, 4)
@@ -96,6 +98,7 @@ def test_level_summary_percentiles_and_profile():
     assert s["dropped"] == {"overloaded": 1}
     assert s["mt_batch_size_mean"] == 2.5
     assert s["event_loop_lag_p_over_50ms"] == 0.1
+    assert s["stt_turns_by_engine"] == {"mlx-whisper": 7, "faster-whisper": 4}
 
 
 def test_percentile_and_gap_are_deterministic():

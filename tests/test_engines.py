@@ -71,6 +71,58 @@ def test_engines_warmup():
 # --- STT ---------------------------------------------------------------------------- #
 
 
+def _named_stt(name: str, text: str) -> StubSTT:
+    engine = StubSTT(script=[text])
+    engine.name = name
+    return engine
+
+
+def test_spillover_stt_routes_to_overflow_when_primary_is_busy():
+    spill = stt.SpilloverSTT(_named_stt("gpu", "a"), _named_stt("cpu", "b"))
+    audio = np.zeros(1600, dtype=np.float32)
+    assert spill.name == "gpu+cpu"
+    out = spill.transcribe(audio, "en")
+    assert (out.text, out.engine) == ("a", "gpu")
+    spill._primary_free.acquire()  # another worker is decoding on the primary
+    try:
+        out = spill.transcribe(audio, "en")
+    finally:
+        spill._primary_free.release()
+    assert (out.text, out.engine) == ("b", "cpu")
+    assert spill.transcribe(audio, "en").engine == "gpu"  # free again
+
+
+def test_spillover_stt_parallel_decodes(monkeypatch):
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+    primary = _named_stt("gpu", "a")
+    real = primary.transcribe
+
+    def slow(audio, language):
+        started.set()
+        release.wait(5)
+        return real(audio, language)
+
+    monkeypatch.setattr(primary, "transcribe", slow)
+    spill = stt.SpilloverSTT(primary, _named_stt("cpu", "b"))
+    audio = np.zeros(1600, dtype=np.float32)
+    results = []
+    t = threading.Thread(target=lambda: results.append(spill.transcribe(audio, "en")))
+    t.start()
+    assert started.wait(5)
+    assert spill.transcribe(audio, "en").engine == "cpu"  # didn't wait
+    release.set()
+    t.join(5)
+    assert results[0].engine == "gpu"
+
+
+def test_spillover_warmup_warms_both_engines():
+    primary, overflow = _named_stt("gpu", "a"), _named_stt("cpu", "b")
+    stub_engines(stt=stt.SpilloverSTT(primary, overflow)).warmup()
+    assert primary.calls == 1 and overflow.calls == 1
+
+
 def test_keep_filters_hallucinated_segments():
     assert stt._keep({"no_speech_prob": 0.1, "avg_logprob": -2.0})
     assert stt._keep({"no_speech_prob": 0.9, "avg_logprob": -0.2})
@@ -377,6 +429,12 @@ def test_factory_real_engine_choices_construct_lazily(monkeypatch):
     assert isinstance(
         factory.make_stt(make_settings(stt_engine="mlx")), stt.MlxWhisperSTT
     )
+    spill = factory.make_stt(
+        make_settings(stt_engine="mlx", stt_spillover="faster-whisper")
+    )
+    assert isinstance(spill, stt.SpilloverSTT)
+    assert spill.name == "mlx-whisper+faster-whisper"
+    assert spill.overflow.threads == 4
     assert isinstance(factory.make_tts(make_settings(tts_engine="say")), tts.SayTTS)
     assert isinstance(factory.make_tts(make_settings(tts_engine="auto")), tts.AutoTTS)
 

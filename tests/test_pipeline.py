@@ -339,8 +339,13 @@ async def test_run_turn_event_order_and_spans(closing):
     assert root.attributes["rvt.outcome"] == "completed"
     assert spans["mt"].attributes["rvt.sentences"] == 2
     assert [e.name for e in spans["tts"].events] == ["first_audio_byte"]
+    assert spans["stt"].attributes["rvt.engine"] == "stub"
     assert (
         p.metrics.registry.get_sample_value("rvt_turns_total", {"outcome": "completed"})
+        == 1
+    )
+    assert (
+        p.metrics.registry.get_sample_value("rvt_stt_turns_total", {"engine": "stub"})
         == 1
     )
     assert (
@@ -381,3 +386,12 @@ async def test_run_turn_without_audio_has_no_first_audio_timing(closing):
     await p.run_turn(turn_end(), SessionState(), rec.send_json, rec.send_bytes)
     assert rec.kinds() == ["transcript", "translation", "audio_end", "turn_metrics"]
     assert "eos_to_first_audio" not in rec.event("turn_metrics")["timings_ms"]
+
+
+def test_spillover_gives_the_stt_stage_two_workers(closing):
+    p = make_pipeline(stt_spillover="faster-whisper")
+    closing.append(p)
+    assert p.stt_runner.workers == 2
+    q = make_pipeline(stt_spillover="faster-whisper", stt_workers=3)
+    closing.append(q)
+    assert q.stt_runner.workers == 3
