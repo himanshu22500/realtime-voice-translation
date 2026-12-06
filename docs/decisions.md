@@ -3,6 +3,47 @@
 Newest first. Each entry: what was decided, why, and what would change it.
 Numbers cited here come from files in `benchmarks/results/`.
 
+## 2026-12-07 — STT spill-over to the CPU: built, measured, off by default
+
+**Profile** (`loadtest-default-stack.json`, 1/4/8/16 sessions, 4 turns,
+load avg ~3): one session p50 1,136 ms. From 8 sessions the STT queue grows
+(mean 303 ms at 8, 1,312 ms at 16) and so does MT *compute* (313 → 1,660 ms
+mean) while MT batches stay small (1.5–3): Whisper (MLX) and NLLB
+(CTranslate2 MPS) take turns on one GPU, so the GPU, not a queue policy, is
+the limit.
+
+**Tried:** `RVT_STT_SPILLOVER=faster-whisper`: a turn that finds MLX busy
+decodes on faster-whisper small on the CPU (`SpilloverSTT`, two STT workers,
+`rvt_stt_turns_total{engine}`). **Measured** (`loadtest-stt-spillover.json`,
+same command, run right after): only 4/32 and 5/64 turns spilled; STT queue
+fell (303 → 49 ms at 8 sessions) and MT got faster, but the spilled decodes
+were slow on the shared CPU (STT compute p95 4.3 s at 8 sessions) and Piper
+TTS, also on the CPU, slowed (first chunk mean 85 → 658 ms at 8). p95 got
+worse: 4.2 → 5.2 s at 8, 7.0 → 9.2 s at 16. So it stays off; the code stays
+for hosts with spare CPU cores. **Would change it:** a host with idle CPU
+cores, or Piper moved off the CPU. The real fixes are batched Whisper
+decoding or STT and MT on separate devices (roadmap); until then, size at
+≤ 4 sessions per process for p95 under 2 s on this machine.
+
+## 2026-12-07 — VAD stays on the event loop by default
+
+`loadtest-vad-loop.json` vs `loadtest-vad-pool.json` (stub models, Silero
+VAD, 16/32/48 sessions): p95 617/603/604 ms vs 617/606/603 ms, 100%
+completion both. Silero on 32 ms frames is cheap enough that a thread pool
+buys nothing at this scale, so `RVT_VAD_WORKERS=0` is the default; the pool
+is there for larger hosts. Earlier runs that "collapsed" at 32 sessions were
+the single-process load generator falling behind real time, which is why
+`rvt loadtest --workers` spreads sessions over processes.
+
+## 2026-12-07 — Phone audio: the VAD, not the ASR, loses the speech
+
+The eval's phone condition (8 kHz, 300–3400 Hz, μ-law, noise) completes 62%
+of sentences with WER 62% (`eval-flores-devtest.json`). Silero at 16 kHz,
+threshold 0.5, rates much of the band-limited speech below threshold, so
+turns are missed or lose their first words. Next: a lower threshold or
+Silero at 8 kHz for phone sessions, or WebRTC VAD, re-measured with the same
+eval.
+
 ## 2026-11-18 — Default port 8780
 
 8765 is a common default and was already taken on the development machine
@@ -66,17 +107,18 @@ because each request carries its own source tokens and target prefix.
 
 - **STT:** `mlx-whisper` (small) on the Apple GPU is the default on Apple
   Silicon; `faster-whisper` (CTranslate2 int8, CPU) is the portable
-  fallback and the container default. Chosen after timing both on the same
-  utterance; `rvt bench stages` reproduces the comparison
-  (`RVT_STT_ENGINE=faster-whisper rvt bench stages --stages stt`).
+  fallback and the container default. MLX keeps the CPU free for Piper and
+  the VAD; `rvt bench stages --stages stt` times either engine
+  (`RVT_STT_ENGINE=faster-whisper`), and the spill-over entry above shows
+  faster-whisper on this machine's shared CPU under load.
 - **MT:** NLLB-200 distilled 600M, one model for any pair of 200 languages,
   so a live language switch costs nothing. CTranslate2's MPS backend with
   int8 weights / float16 compute on Apple Silicon (as fast as float16 there,
   half the weight memory); CPU int8 elsewhere. Beam size 1 by default
   (latency); configurable. Licence CC-BY-NC-4.0: the default stack is for
   non-commercial use; MarianMT/OPUS models are the commercial-friendly swap.
-- **TTS:** Piper (VITS, ONNX), first chunk of a sentence in tens of
-  milliseconds on CPU; macOS `say` as the no-download fallback (it writes a
+- **TTS:** Piper (VITS, ONNX), first chunk of a sentence in 64 ms mean at
+  one session (`loadtest-default-stack.json`); macOS `say` as the no-download fallback (it writes a
   file per call, so it's an order of magnitude slower).
 - **VAD:** Silero v5 ONNX run directly with onnxruntime (the `silero-vad`
   package pulls in PyTorch); WebRTC VAD as the tiny alternative.
