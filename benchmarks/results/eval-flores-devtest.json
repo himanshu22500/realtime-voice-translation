@@ -1,0 +1,391 @@
+{
+  "kind": "eval",
+  "command": "rvt eval flores --name flores-devtest --pairs en-es,en-de,en-hi,es-en --n 50 --scale \"en-es:clean=100,en-es:phone=50\" --seed 0 --conditions clean,phone --phone-pairs en-es --url ws://127.0.0.1:8790/v1/stream --sessions 8 --speed 2 --turn-timeout-s 300 --start-timeout-s 60 --judge --judge-n \"en-es:clean=50\" --judge-concurrency 2 --judge-max-calls 10 --judge-text-cached-only",
+  "command_note": "added after the run from the operator's log (the eval CLI didn't record it then)",
+  "meta": {
+    "timestamp": "2026-12-06T18:50:29Z",
+    "hardware": {
+      "machine": "arm64",
+      "system": "Darwin 27.2.0",
+      "cpu_count": 10,
+      "cpu": "Apple M5",
+      "memory_gb": 16.0,
+      "os": "macOS 27.2.1"
+    },
+    "system_load_at_start": {
+      "loadavg_1m": 3.62,
+      "loadavg_5m": 40.55,
+      "swap_used_mb": 5064.06,
+      "memory_free_pct": 62
+    },
+    "versions": {
+      "python": "3.12.12",
+      "realtime-voice-translation": "0.1.0",
+      "mlx-whisper": "0.4.3",
+      "mlx": "0.32.5",
+      "faster-whisper": "1.2.1",
+      "ctranslate2": "4.9.2",
+      "piper-tts": "1.9.0",
+      "onnxruntime": "1.32.0",
+      "sacrebleu": "2.6.0",
+      "numpy": "2.5.5"
+    },
+    "git_commit": "bf6798b-dirty",
+    "settings": {
+      "host": "127.0.0.1",
+      "port": "8780",
+      "source_lang": "en",
+      "target_lang": "es",
+      "cors_origins": "",
+      "metrics_public": "True",
+      "max_sessions": "64",
+      "max_queued_turns": "3",
+      "turn_timeout_s": "30.0",
+      "idle_timeout_s": "60.0",
+      "max_message_bytes": "65536",
+      "shutdown_grace_s": "10.0",
+      "vad_engine": "silero",
+      "vad_threshold": "0.5",
+      "webrtc_aggressiveness": "2",
+      "hangover_ms": "500",
+      "min_speech_ms": "250",
+      "pre_roll_ms": "200",
+      "max_turn_ms": "15000",
+      "stt_engine": "mlx",
+      "stt_model": "small",
+      "mt_engine": "nllb",
+      "mt_model": "JustFrederik/nllb-200-distilled-600M-ct2-int8",
+      "mt_beam_size": "1",
+      "mt_max_batch": "16",
+      "glossary_llm_repair": "False",
+      "tts_engine": "auto",
+      "vad_workers": "0",
+      "stt_workers": "1",
+      "mt_workers": "1",
+      "tts_workers": "2",
+      "llm_model": "claude-code:claude-opus-5-5",
+      "claude_bin": "",
+      "llm_timeout_s": "120.0",
+      "llm_retries": "2",
+      "redis_url": "",
+      "session_ttl_s": "21600",
+      "otel_exporter": "none",
+      "log_level": "INFO",
+      "log_format": "text",
+      "models_dir": "models",
+      "data_dir": "data"
+    },
+    "dataset": {
+      "name": "FLORES-200 devtest",
+      "licence": "CC-BY-SA-4.0",
+      "url": "https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz"
+    },
+    "seed": 0,
+    "scale": {
+      "en-es": {
+        "clean": {
+          "n": 100,
+          "judged": 50
+        },
+        "phone": {
+          "n": 50,
+          "judged": 0
+        }
+      },
+      "en-de": {
+        "clean": {
+          "n": 50,
+          "judged": 0
+        }
+      },
+      "en-hi": {
+        "clean": {
+          "n": 50,
+          "judged": 0
+        }
+      },
+      "es-en": {
+        "clean": {
+          "n": 50,
+          "judged": 0
+        }
+      }
+    },
+    "sentence_ids": [
+      1,
+      14,
+      41,
+      63,
+      64,
+      75,
+      82,
+      93,
+      95,
+      97,
+      101,
+      103,
+      142,
+      143,
+      145,
+      150,
+      195,
+      209,
+      223,
+      227,
+      244,
+      249,
+      256,
+      265,
+      266,
+      288,
+      310,
+      317,
+      323,
+      333,
+      338,
+      341,
+      362,
+      366,
+      394,
+      408,
+      414,
+      430,
+      444,
+      453,
+      458,
+      483,
+      488,
+      497,
+      505,
+      516,
+      523,
+      533,
+      545,
+      556,
+      561,
+      565,
+      573,
+      581,
+      597,
+      616,
+      625,
+      626,
+      633,
+      640,
+      655,
+      684,
+      700,
+      720,
+      722,
+      727,
+      736,
+      747,
+      773,
+      776,
+      802,
+      803,
+      818,
+      822,
+      824,
+      829,
+      844,
+      847,
+      849,
+      860,
+      864,
+      870,
+      886,
+      888,
+      891,
+      911,
+      913,
+      918,
+      920,
+      923,
+      929,
+      931,
+      934,
+      937,
+      940,
+      971,
+      988,
+      991,
+      995,
+      1000
+    ],
+    "server": {
+      "ready": true,
+      "draining": false,
+      "sessions": 0,
+      "max_sessions": 64,
+      "store": "ok",
+      "engines": {
+        "stt": "mlx-whisper",
+        "mt": "nllb",
+        "tts": "stub"
+      }
+    },
+    "test_audio": {
+      "tts": "macOS say",
+      "voices": {
+        "de": "Anna",
+        "hi": "Lekha",
+        "en": "Samantha",
+        "es": "Mónica"
+      },
+      "sample_rate": 16000,
+      "phone_channel": "8 kHz, 300-3400 Hz, mu-law, -45 dB noise"
+    },
+    "judge": {
+      "model": "claude-opus-5-5",
+      "calls": 0,
+      "cache_hits": 100,
+      "failed_batches": 0,
+      "cost_usd": 0.0
+    },
+    "wall_clock_s": 221.7
+  },
+  "params": {
+    "pairs": [
+      "en-es",
+      "en-de",
+      "en-hi",
+      "es-en"
+    ],
+    "n": 50,
+    "scale": {
+      "en-es:clean": 100,
+      "en-es:phone": 50
+    },
+    "judge_n": {
+      "en-es:clean": 50
+    },
+    "judge_text_cached_only": true,
+    "conditions": [
+      "clean",
+      "phone"
+    ],
+    "phone_pairs": [
+      "en-es"
+    ],
+    "sessions": 8,
+    "speed": 2.0,
+    "turn_timeout_s": 300.0,
+    "start_timeout_s": 60.0,
+    "gap_s": 1.5,
+    "server_note": "RVT_PORT=8790 RVT_TURN_TIMEOUT_S=240 RVT_TTS_ENGINE=stub rvt serve: TTS stubbed because its audio is not scored and runs after MT (transcript and translation unaffected); defaults otherwise (silero VAD, mlx-whisper small, NLLB-200 distilled 600M on MPS). Machine shared with other heavy jobs (load average 60-150 on 10 cores).",
+    "metrics": {
+      "chrf": "corpus chrF++ (sacrebleu, word_order=2)",
+      "bleu": "corpus BLEU (sacrebleu; tokenizer per pair in bleu_tokenize)",
+      "wer": "ASR word error rate of the transcript vs the source text, lowercased, punctuation removed",
+      "judge": "LLM judge 0-100, adequacy + fluency; empty output = 0",
+      "completion_rate": "sentences whose turns all came back"
+    },
+    "outputs": "runs/eval/flores-devtest",
+    "scale_up": "rvt eval flores --name flores-devtest --pairs en-es,en-de,en-hi,es-en --n 150 --seed 0 --conditions clean,phone --phone-pairs en-es (no --scale / --judge-n: every pair at n=150, everything judged; sentences and judgements already done are reused from the cache)"
+  },
+  "metrics": {
+    "en-es": {
+      "clean": {
+        "n": 100,
+        "completed": 100,
+        "completion_rate": 1.0,
+        "dropped_turns": 0,
+        "multi_turn": 0,
+        "no_turn": 0,
+        "session_errors": 0,
+        "chrf": 51.93,
+        "bleu": 24.64,
+        "bleu_tokenize": "13a",
+        "wer": 0.0371,
+        "judge_mean": 77.16,
+        "judge_median": 81.5,
+        "judge_n": 50,
+        "text_only_chrf": 53.53,
+        "text_only_bleu": 27.31,
+        "text_only_ids": "same sentence ids as the speech loop",
+        "text_only_judge_mean": 83.14,
+        "text_only_judge_median": 88.5,
+        "text_only_judge_n": 50,
+        "judged_ids": "first judge_n of the seeded order (meta.scale)"
+      },
+      "phone": {
+        "n": 50,
+        "completed": 31,
+        "completion_rate": 0.62,
+        "dropped_turns": 0,
+        "multi_turn": 2,
+        "no_turn": 19,
+        "session_errors": 0,
+        "chrf": 22.78,
+        "bleu": 4.96,
+        "bleu_tokenize": "13a",
+        "wer": 0.6228,
+        "text_only_chrf": 52.72,
+        "text_only_bleu": 27.7,
+        "text_only_ids": "same sentence ids as the speech loop",
+        "clean_same_ids": {
+          "n": 50,
+          "completion_rate": 1.0,
+          "chrf": 51.13,
+          "bleu": 24.63,
+          "wer": 0.0359
+        }
+      }
+    },
+    "en-de": {
+      "clean": {
+        "n": 50,
+        "completed": 50,
+        "completion_rate": 1.0,
+        "dropped_turns": 0,
+        "multi_turn": 0,
+        "no_turn": 0,
+        "session_errors": 0,
+        "chrf": 52.9,
+        "bleu": 24.24,
+        "bleu_tokenize": "13a",
+        "wer": 0.0386,
+        "text_only_chrf": 55.33,
+        "text_only_bleu": 28.77,
+        "text_only_ids": "same sentence ids as the speech loop"
+      }
+    },
+    "en-hi": {
+      "clean": {
+        "n": 50,
+        "completed": 50,
+        "completion_rate": 1.0,
+        "dropped_turns": 0,
+        "multi_turn": 0,
+        "no_turn": 0,
+        "session_errors": 0,
+        "chrf": 48.83,
+        "bleu": 29.62,
+        "bleu_tokenize": "flores200",
+        "wer": 0.0386,
+        "text_only_chrf": 49.66,
+        "text_only_bleu": 31.82,
+        "text_only_ids": "same sentence ids as the speech loop"
+      }
+    },
+    "es-en": {
+      "clean": {
+        "n": 50,
+        "completed": 50,
+        "completion_rate": 1.0,
+        "dropped_turns": 0,
+        "multi_turn": 0,
+        "no_turn": 0,
+        "session_errors": 0,
+        "chrf": 53.71,
+        "bleu": 25.16,
+        "bleu_tokenize": "13a",
+        "wer": 0.0421,
+        "text_only_chrf": 55.89,
+        "text_only_bleu": 28.45,
+        "text_only_ids": "same sentence ids as the speech loop"
+      }
+    }
+  }
+}

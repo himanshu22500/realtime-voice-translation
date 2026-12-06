@@ -1,0 +1,140 @@
+{
+  "kind": "glossary",
+  "command": "rvt eval glossary --name glossary --targets es,de,hi --no-llm-repair",
+  "command_note": "added after the run from the operator's log (the eval CLI didn't record it then)",
+  "meta": {
+    "timestamp": "2026-12-06T18:52:25Z",
+    "hardware": {
+      "machine": "arm64",
+      "system": "Darwin 27.2.0",
+      "cpu_count": 10,
+      "cpu": "Apple M5",
+      "memory_gb": 16.0,
+      "os": "macOS 27.2.1"
+    },
+    "system_load_at_start": {
+      "loadavg_1m": 6.52,
+      "loadavg_5m": 30.24,
+      "swap_used_mb": 4768.06,
+      "memory_free_pct": 37
+    },
+    "versions": {
+      "python": "3.12.12",
+      "realtime-voice-translation": "0.1.0",
+      "mlx-whisper": "0.4.3",
+      "mlx": "0.32.5",
+      "faster-whisper": "1.2.1",
+      "ctranslate2": "4.9.2",
+      "piper-tts": "1.9.0",
+      "onnxruntime": "1.32.0",
+      "sacrebleu": "2.6.0",
+      "numpy": "2.5.5"
+    },
+    "git_commit": "bf6798b-dirty",
+    "settings": {
+      "host": "127.0.0.1",
+      "port": "8780",
+      "source_lang": "en",
+      "target_lang": "es",
+      "cors_origins": "",
+      "metrics_public": "True",
+      "max_sessions": "64",
+      "max_queued_turns": "3",
+      "turn_timeout_s": "30.0",
+      "idle_timeout_s": "60.0",
+      "max_message_bytes": "65536",
+      "shutdown_grace_s": "10.0",
+      "vad_engine": "energy",
+      "vad_threshold": "0.5",
+      "webrtc_aggressiveness": "2",
+      "hangover_ms": "500",
+      "min_speech_ms": "250",
+      "pre_roll_ms": "200",
+      "max_turn_ms": "15000",
+      "stt_engine": "stub",
+      "stt_model": "small",
+      "mt_engine": "nllb",
+      "mt_model": "JustFrederik/nllb-200-distilled-600M-ct2-int8",
+      "mt_beam_size": "1",
+      "mt_max_batch": "16",
+      "glossary_llm_repair": "False",
+      "tts_engine": "stub",
+      "vad_workers": "0",
+      "stt_workers": "1",
+      "mt_workers": "1",
+      "tts_workers": "2",
+      "llm_model": "claude-code:claude-opus-5-5",
+      "claude_bin": "",
+      "llm_timeout_s": "120.0",
+      "llm_retries": "2",
+      "redis_url": "",
+      "session_ttl_s": "21600",
+      "otel_exporter": "none",
+      "log_level": "INFO",
+      "log_format": "text",
+      "models_dir": "models",
+      "data_dir": "data"
+    },
+    "dataset": {
+      "name": "rvt glossary set (author-written)",
+      "licence": "MIT",
+      "path": "src/rvt/evaluation/data/glossary_en.jsonl",
+      "sentences": 40
+    },
+    "llm_model": null,
+    "wall_clock_s": 28.1
+  },
+  "params": {
+    "targets": [
+      "es",
+      "de",
+      "hi"
+    ],
+    "n": 40,
+    "llm_repair": false,
+    "present": "required translation found in the output, case- and accent-insensitive (glossary.contains)",
+    "placeholders": "adherence before LLM repair (placeholders + inline retry)",
+    "outputs": "runs/eval/glossary"
+  },
+  "metrics": {
+    "en-es": {
+      "sentences": 40,
+      "terms_expected": 46,
+      "no_enforcement": {
+        "present": 28,
+        "adherence": 0.6087
+      },
+      "placeholders": {
+        "present": 46,
+        "adherence": 1.0,
+        "inline_retries": 0
+      }
+    },
+    "en-de": {
+      "sentences": 40,
+      "terms_expected": 46,
+      "no_enforcement": {
+        "present": 23,
+        "adherence": 0.5
+      },
+      "placeholders": {
+        "present": 46,
+        "adherence": 1.0,
+        "inline_retries": 1
+      }
+    },
+    "en-hi": {
+      "sentences": 40,
+      "terms_expected": 46,
+      "no_enforcement": {
+        "present": 28,
+        "adherence": 0.6087
+      },
+      "placeholders": {
+        "present": 45,
+        "adherence": 0.9783,
+        "inline_retries": 4
+      }
+    }
+  }
+}
