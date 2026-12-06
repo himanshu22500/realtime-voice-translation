@@ -64,6 +64,13 @@ def _latest(results: list[dict], kind: str) -> list[dict]:
     return sorted(by_name.values(), key=lambda r: r["_file"])
 
 
+def _engines(split: dict | None) -> str:
+    if not split:
+        return "–"
+    ranked = sorted(split.items(), key=lambda kv: -kv[1])
+    return ", ".join(f"{k} {v}" for k, v in ranked)
+
+
 def loadtest_table(result: dict) -> str:
     params = result.get("params", {})
     rows = [
@@ -73,8 +80,8 @@ def loadtest_table(result: dict) -> str:
         f"engines {params.get('engines', '?')}",
         "",
         "| Sessions | Turns | Completed | p50 | p95 | p99 | STT queue / compute (mean) "
-        "| MT queue / compute (mean) | MT batch (mean) |",
-        "|---:|---:|---:|---:|---:|---:|---|---|---:|",
+        "| MT queue / compute (mean) | MT batch (mean) | Turns per STT engine |",
+        "|---:|---:|---:|---:|---:|---:|---|---|---:|---|",
     ]
     for level in result.get("levels", []):
         lat = level.get("latency_ms", {})
@@ -90,7 +97,8 @@ def loadtest_table(result: dict) -> str:
             f"| {_fmt((level.get('completion_rate') or 0) * 100, '%')} "
             f"| {_fmt(lat.get('p50'), ' ms')} | {_fmt(lat.get('p95'), ' ms')} "
             f"| {_fmt(lat.get('p99'), ' ms')} | {qc('stt', 'stt')} | {qc('mt', 'mt')} "
-            f"| {_fmt(level.get('mt_batch_size_mean'))} |"
+            f"| {_fmt(level.get('mt_batch_size_mean'))} "
+            f"| {_engines(level.get('stt_turns_by_engine'))} |"
         )
     rows += ["", _source(result)]
     return "\n".join(rows)
@@ -133,11 +141,19 @@ def stages_table(result: dict) -> str:
     return "\n".join(rows)
 
 
+def _pct(value: Any) -> str:
+    return "–" if value is None else f"{value * 100:.1f}%"
+
+
+def _pair_text(speech: Any, text: Any) -> str:
+    return f"{_fmt(speech)} / {_fmt(text)}"
+
+
 def eval_table(result: dict) -> str:
     rows = [
-        "| Pair | Condition | n | Completed | chrF++ (speech) | chrF++ (text MT) "
-        "| BLEU (speech) | BLEU (text MT) | ASR WER | Judge 0–100 (speech) |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Pair | Audio | n | Completed | chrF++ speech / text-only "
+        "| BLEU speech / text-only | ASR WER | LLM judge 0–100 speech / text-only |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for pair, conditions in (result.get("metrics") or {}).items():
         if not isinstance(conditions, dict):
@@ -145,35 +161,60 @@ def eval_table(result: dict) -> str:
         for condition, m in conditions.items():
             if not isinstance(m, dict):
                 continue
+            judge = "–"
+            if m.get("judge_mean") is not None:
+                judge = (
+                    f"{_pair_text(m.get('judge_mean'), m.get('text_only_judge_mean'))}"
+                    f" (n={m.get('judge_n')})"
+                )
             rows.append(
                 f"| {pair} | {condition} | {m.get('n')} "
-                f"| {_fmt((m.get('completion_rate') or 0) * 100, '%')} "
-                f"| {_fmt(m.get('chrf'))} | {_fmt(m.get('text_only_chrf'))} "
-                f"| {_fmt(m.get('bleu'))} | {_fmt(m.get('text_only_bleu'))} "
-                f"| {_fmt(m.get('wer'))} | {_fmt(m.get('judge_mean'))} |"
+                f"| {_pct(m.get('completion_rate'))} "
+                f"| {_pair_text(m.get('chrf'), m.get('text_only_chrf'))} "
+                f"| {_pair_text(m.get('bleu'), m.get('text_only_bleu'))} "
+                f"| {_pct(m.get('wer'))} | {judge} |"
             )
+            same = m.get("clean_same_ids")
+            if isinstance(same, dict):
+                rows.append(
+                    f"| {pair} | clean, same {same.get('n')} sentences "
+                    f"| {same.get('n')} | {_pct(same.get('completion_rate'))} "
+                    f"| {_fmt(same.get('chrf'))} | {_fmt(same.get('bleu'))} "
+                    f"| {_pct(same.get('wer'))} | – |"
+                )
+    rows += [
+        "",
+        "Text-only: the same MT engine on the reference source text, same "
+        "sentence ids. ASR WER: transcript vs source text.",
+    ]
+    scale_up = (result.get("params") or {}).get("scale_up")
+    if scale_up:
+        rows += ["", f"Scale up (reuses cached rows and judgements): `{scale_up}`"]
     rows += ["", _source(result)]
     return "\n".join(rows)
 
 
 def glossary_table(result: dict) -> str:
     rows = [
-        "| Pair | Terms | No enforcement | Placeholders + inline retry "
-        "| + LLM repair |",
-        "|---|---:|---:|---:|---:|",
+        "| Pair | Sentences | Terms | NLLB alone | Placeholders + inline retry "
+        "| Inline retries |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for pair, m in (result.get("metrics") or {}).items():
         if not isinstance(m, dict):
             continue
+        base = m.get("no_enforcement") or {}
+        enforced = m.get("placeholders") or {}
+        terms = m.get("terms_expected")
 
-        def pct(key: str, m: dict = m) -> str:
-            value = m.get(key)
-            return "–" if value is None else f"{value * 100:.1f}%"
+        def cell(d: dict, terms: Any = terms) -> str:
+            if d.get("adherence") is None:
+                return "–"
+            return f"{_pct(d['adherence'])} ({d.get('present')}/{terms})"
 
         rows.append(
-            f"| {pair} | {m.get('terms_expected', m.get('n', '–'))} "
-            f"| {pct('adherence_baseline')} | {pct('adherence_enforced')} "
-            f"| {pct('adherence_llm_repair')} |"
+            f"| {pair} | {m.get('sentences', '–')} | {terms} | {cell(base)} "
+            f"| {cell(enforced)} | {enforced.get('inline_retries', '–')} |"
         )
     rows += ["", _source(result)]
     return "\n".join(rows)

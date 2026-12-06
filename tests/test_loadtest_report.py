@@ -250,7 +250,28 @@ def test_report_renders_every_kind_and_updates_readme(tmp_path):
             "kind": "eval",
             "name": "a",
             "command": "rvt eval flores",
-            "metrics": {"en-es": {"clean": {"n": 100, "chrf": 50.1, "bleu": 20.0}}},
+            "params": {"scale_up": "rvt eval flores --n 150"},
+            "metrics": {
+                "en-es": {
+                    "clean": {
+                        "n": 100,
+                        "completion_rate": 1.0,
+                        "chrf": 50.1,
+                        "bleu": 20.0,
+                        "text_only_chrf": 52.0,
+                        "wer": 0.04,
+                        "judge_mean": 77.2,
+                        "text_only_judge_mean": 83.1,
+                        "judge_n": 50,
+                    },
+                    "phone": {
+                        "n": 50,
+                        "completion_rate": 0.62,
+                        "chrf": 22.8,
+                        "clean_same_ids": {"n": 50, "completion_rate": 1.0},
+                    },
+                }
+            },
         },
     )
     _write(
@@ -260,13 +281,27 @@ def test_report_renders_every_kind_and_updates_readme(tmp_path):
             "kind": "glossary",
             "name": "a",
             "command": "rvt eval glossary",
-            "metrics": {"en-es": {"adherence_enforced": 0.97}},
+            "metrics": {
+                "en-es": {
+                    "sentences": 40,
+                    "terms_expected": 46,
+                    "no_enforcement": {"present": 28, "adherence": 0.6087},
+                    "placeholders": {
+                        "present": 45,
+                        "adherence": 0.9783,
+                        "inline_retries": 4,
+                    },
+                }
+            },
         },
     )
     text = report.render(d)
     assert "| 4 | 20 | 100.0% | 900.0 ms | 1,200.0 ms" in text
     assert "mlx-whisper (small)" in text and "Apple M5" in text
-    assert "load avg 3.2" in text and "en-es" in text and "97.0%" in text
+    assert "load avg 3.2" in text and "en-es" in text
+    assert "| 50.1 / 52.0 |" in text and "77.2 / 83.1 (n=50)" in text
+    assert "clean, same 50 sentences" in text and "rvt eval flores --n 150" in text
+    assert "60.9% (28/46) | 97.8% (45/46) | 4 |" in text
 
     readme = tmp_path / "README.md"
     readme.write_text(f"intro\n{report.START}\nSTALE-BLOCK\n{report.END}\noutro\n")

@@ -8,7 +8,9 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shlex
 import subprocess
+import sys
 import time
 from importlib import metadata
 from pathlib import Path
@@ -143,6 +145,8 @@ def write_result(
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     path = directory / f"{kind}-{name or stamp}.json"
     body = {"kind": kind, **payload}
+    if "command" not in body and Path(sys.argv[0]).name == "rvt":
+        body["command"] = "rvt " + shlex.join(sys.argv[1:])  # how to reproduce
     path.write_text(json.dumps(body, indent=2, ensure_ascii=False, default=str) + "\n")
     return path
 
