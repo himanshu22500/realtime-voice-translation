@@ -155,10 +155,14 @@ their `session_id`; with Redis they resume on any instance (see below).
 | `RVT_MAX_MESSAGE_BYTES` | 65536 | Largest WebSocket message. |
 | `RVT_STT_WORKERS`, `RVT_MT_WORKERS`, `RVT_TTS_WORKERS` | 1, 1, 2 | Threads per stage. All sessions in a process share one model per stage. `mlx` Whisper serializes on a lock, so more STT workers only help faster-whisper. MT runs one batch at a time by design (continuous batching across sessions), so `RVT_MT_WORKERS` > 1 doesn't add parallelism; raise `RVT_MT_MAX_BATCH` instead. |
 | `RVT_MT_MAX_BATCH` | 16 | Translation is batched across sessions; the batch size is `rvt_mt_batch_size`. |
+| `RVT_STT_SPILLOVER` | `none` | `faster-whisper`: a turn that finds the primary STT busy decodes on faster-whisper on the CPU (`RVT_STT_SPILLOVER_THREADS`, default 4); the STT stage gets ≥ 2 workers; `rvt_stt_turns_total{engine}` shows the split. Measured slower on a busy 10-core laptop (see `docs/decisions.md`); try it only with idle CPU cores. |
 
 `RVT_MAX_SESSIONS` is a ceiling, not a capacity: the real limit is how many
 turns per second the models finish. Find it with the load test, then set the
-session limit below the point where p95 latency breaks your budget.
+session limit below the point where p95 latency breaks your budget. On the
+development machine (Apple M5, 16 GB, default stack) that point is about 4
+sessions per process for p95 under 2 s (`loadtest-default-stack.json`);
+past it, STT queueing and GPU sharing between Whisper and NLLB dominate.
 
 ### Scaling out
 
