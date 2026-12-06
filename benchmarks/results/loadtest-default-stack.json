@@ -1,0 +1,320 @@
+{
+  "kind": "loadtest",
+  "name": "default-stack",
+  "title": "Default stack: Silero VAD, mlx-whisper small (GPU), NLLB-200 600M (MPS int8/fp16), Piper",
+  "command": "rvt loadtest --sessions 1,4,8,16 --turns 4 --ramp-s 4 --cooldown-s 3 --workers 2 --name default-stack --title 'Default stack: Silero VAD, mlx-whisper small (GPU), NLLB-200 600M (MPS int8/fp16), Piper' --engines 'silero + mlx-whisper small + nllb-600M (mps) + piper'",
+  "meta": {
+    "timestamp": "2026-12-06T19:02:25Z",
+    "hardware": {
+      "machine": "arm64",
+      "system": "Darwin 27.2.0",
+      "cpu_count": 10,
+      "cpu": "Apple M5",
+      "memory_gb": 16.0,
+      "os": "macOS 27.2.1"
+    },
+    "system_load_at_start": {
+      "loadavg_1m": 2.96,
+      "loadavg_5m": 8.58,
+      "swap_used_mb": 3673.94,
+      "memory_free_pct": 74
+    },
+    "versions": {
+      "python": "3.12.12",
+      "realtime-voice-translation": "0.1.0",
+      "mlx-whisper": "0.4.3",
+      "mlx": "0.32.5",
+      "faster-whisper": "1.2.1",
+      "ctranslate2": "4.9.2",
+      "piper-tts": "1.9.0",
+      "onnxruntime": "1.32.0",
+      "sacrebleu": "2.6.0",
+      "numpy": "2.5.5"
+    },
+    "git_commit": "aadd9bc",
+    "system_load_at_end": {
+      "loadavg_1m": 5.53,
+      "loadavg_5m": 7.17,
+      "swap_used_mb": 3601.94,
+      "memory_free_pct": 59
+    }
+  },
+  "params": {
+    "url": "ws://127.0.0.1:8780/v1/stream",
+    "turns": 4,
+    "seed": 0,
+    "ramp_s": 4.0,
+    "workers": 2,
+    "audio_dir": "data/loadtest/en",
+    "clips": 20,
+    "source_lang": "en",
+    "target_lang": "es",
+    "engines": "silero + mlx-whisper small + nllb-600M (mps) + piper",
+    "server": {
+      "ready": true,
+      "draining": false,
+      "sessions": 0,
+      "max_sessions": 64,
+      "store": "ok",
+      "engines": {
+        "stt": "mlx-whisper",
+        "mt": "nllb",
+        "tts": "auto"
+      }
+    }
+  },
+  "levels": [
+    {
+      "sessions": 1,
+      "turns_expected": 4,
+      "turns_completed": 4,
+      "completion_rate": 1.0,
+      "latency_ms": {
+        "p50": 1136.2,
+        "p90": 1531.4,
+        "p95": 1576.9,
+        "p99": 1613.3,
+        "mean": 1198.1,
+        "max": 1622.4,
+        "n": 4
+      },
+      "server_stages": {
+        "stt_queue": {
+          "mean_ms": 0.2,
+          "p95_ms": 0.4
+        },
+        "stt": {
+          "mean_ms": 275.7,
+          "p95_ms": 413.1
+        },
+        "mt_queue": {
+          "mean_ms": 2.3,
+          "p95_ms": 2.4
+        },
+        "mt": {
+          "mean_ms": 313.4,
+          "p95_ms": 561.1
+        },
+        "tts_queue": {
+          "mean_ms": 0.1,
+          "p95_ms": 0.1
+        },
+        "tts_first": {
+          "mean_ms": 63.5,
+          "p95_ms": 75.3
+        },
+        "endpoint_delay": {
+          "mean_ms": 515.0,
+          "p95_ms": 520.0
+        },
+        "eos_to_first_audio": {
+          "mean_ms": 1172.8,
+          "p95_ms": 1556.7
+        }
+      },
+      "dropped": {},
+      "session_errors": [],
+      "wall_s": 25.0,
+      "mt_batch_size_mean": 1.0,
+      "stt_turns_by_engine": {
+        "mlx-whisper": 4
+      },
+      "event_loop_lag_p_over_50ms": 0.0,
+      "system_load_at_start": {
+        "loadavg_1m": 2.96,
+        "loadavg_5m": 8.58,
+        "swap_used_mb": 3673.94,
+        "memory_free_pct": 74
+      }
+    },
+    {
+      "sessions": 4,
+      "turns_expected": 16,
+      "turns_completed": 16,
+      "completion_rate": 1.0,
+      "latency_ms": {
+        "p50": 1465.6,
+        "p90": 1862.1,
+        "p95": 1899.5,
+        "p99": 1948.0,
+        "mean": 1551.0,
+        "max": 1960.2,
+        "n": 16
+      },
+      "server_stages": {
+        "stt_queue": {
+          "mean_ms": 0.0,
+          "p95_ms": 0.1
+        },
+        "stt": {
+          "mean_ms": 417.1,
+          "p95_ms": 518.6
+        },
+        "mt_queue": {
+          "mean_ms": 38.8,
+          "p95_ms": 223.4
+        },
+        "mt": {
+          "mean_ms": 467.8,
+          "p95_ms": 794.9
+        },
+        "tts_queue": {
+          "mean_ms": 0.1,
+          "p95_ms": 0.3
+        },
+        "tts_first": {
+          "mean_ms": 70.8,
+          "p95_ms": 110.4
+        },
+        "endpoint_delay": {
+          "mean_ms": 512.2,
+          "p95_ms": 520.0
+        },
+        "eos_to_first_audio": {
+          "mean_ms": 1508.0,
+          "p95_ms": 1889.2
+        }
+      },
+      "dropped": {},
+      "session_errors": [],
+      "wall_s": 28.4,
+      "mt_batch_size_mean": 1.0,
+      "stt_turns_by_engine": {
+        "mlx-whisper": 16
+      },
+      "event_loop_lag_p_over_50ms": 0.0,
+      "system_load_at_start": {
+        "loadavg_1m": 3.05,
+        "loadavg_5m": 8.08,
+        "swap_used_mb": 3641.94,
+        "memory_free_pct": 58
+      }
+    },
+    {
+      "sessions": 8,
+      "turns_expected": 32,
+      "turns_completed": 32,
+      "completion_rate": 1.0,
+      "latency_ms": {
+        "p50": 2447.8,
+        "p90": 3479.9,
+        "p95": 4172.3,
+        "p99": 4531.8,
+        "mean": 2560.4,
+        "max": 4601.4,
+        "n": 32
+      },
+      "server_stages": {
+        "stt_queue": {
+          "mean_ms": 303.2,
+          "p95_ms": 1102.6
+        },
+        "stt": {
+          "mean_ms": 454.2,
+          "p95_ms": 604.3
+        },
+        "mt_queue": {
+          "mean_ms": 325.9,
+          "p95_ms": 925.2
+        },
+        "mt": {
+          "mean_ms": 834.1,
+          "p95_ms": 1575.1
+        },
+        "tts_queue": {
+          "mean_ms": 5.9,
+          "p95_ms": 39.7
+        },
+        "tts_first": {
+          "mean_ms": 84.9,
+          "p95_ms": 118.7
+        },
+        "endpoint_delay": {
+          "mean_ms": 513.4,
+          "p95_ms": 520.6
+        },
+        "eos_to_first_audio": {
+          "mean_ms": 2523.4,
+          "p95_ms": 4150.0
+        }
+      },
+      "dropped": {},
+      "session_errors": [],
+      "wall_s": 31.9,
+      "mt_batch_size_mean": 1.48,
+      "stt_turns_by_engine": {
+        "mlx-whisper": 32
+      },
+      "event_loop_lag_p_over_50ms": 0.0,
+      "system_load_at_start": {
+        "loadavg_1m": 4.29,
+        "loadavg_5m": 7.89,
+        "swap_used_mb": 3625.94,
+        "memory_free_pct": 55
+      }
+    },
+    {
+      "sessions": 16,
+      "turns_expected": 64,
+      "turns_completed": 64,
+      "completion_rate": 1.0,
+      "latency_ms": {
+        "p50": 5442.8,
+        "p90": 6766.2,
+        "p95": 7001.5,
+        "p99": 7949.5,
+        "mean": 5248.9,
+        "max": 8568.3,
+        "n": 64
+      },
+      "server_stages": {
+        "stt_queue": {
+          "mean_ms": 1311.9,
+          "p95_ms": 3779.0
+        },
+        "stt": {
+          "mean_ms": 567.4,
+          "p95_ms": 689.5
+        },
+        "mt_queue": {
+          "mean_ms": 819.4,
+          "p95_ms": 1852.9
+        },
+        "mt": {
+          "mean_ms": 1660.0,
+          "p95_ms": 2352.0
+        },
+        "tts_queue": {
+          "mean_ms": 58.8,
+          "p95_ms": 265.2
+        },
+        "tts_first": {
+          "mean_ms": 272.2,
+          "p95_ms": 708.3
+        },
+        "endpoint_delay": {
+          "mean_ms": 512.8,
+          "p95_ms": 524.7
+        },
+        "eos_to_first_audio": {
+          "mean_ms": 5206.3,
+          "p95_ms": 6957.5
+        }
+      },
+      "dropped": {},
+      "session_errors": [],
+      "wall_s": 44.5,
+      "mt_batch_size_mean": 3.0,
+      "stt_turns_by_engine": {
+        "mlx-whisper": 64
+      },
+      "event_loop_lag_p_over_50ms": 0.0035,
+      "system_load_at_start": {
+        "loadavg_1m": 3.64,
+        "loadavg_5m": 7.31,
+        "swap_used_mb": 3617.94,
+        "memory_free_pct": 57
+      }
+    }
+  ]
+}
