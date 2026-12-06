@@ -20,6 +20,13 @@ control. Direction, not a task list: claimable work lives in GitHub Issues.
 
 ## Now
 
+- Phone audio: the eval completes 62% of phone-channel sentences, mostly
+  because Silero VAD at 16 kHz misses band-limited speech. Try a lower
+  threshold or 8 kHz Silero for phone sessions, or WebRTC VAD; re-run
+  `rvt eval flores --conditions phone`.
+- Throughput per GPU: from 8 sessions Whisper and NLLB contend for the one
+  GPU (`loadtest-default-stack.json`); CPU spill-over for STT measured worse
+  (`docs/decisions.md`). Next: batched Whisper decoding across sessions.
 - Cut the fixed cost of endpointing: adaptive hangover (shorter after a
   falling pitch or a full sentence, longer mid-clause).
 - STT partials during speech, so MT can start on the first clause before
@@ -32,8 +39,8 @@ control. Direction, not a task list: claimable work lives in GitHub Issues.
   phone-channel numbers from the eval as the baseline.
 - Two-way mode on one stream: detect which of the two session languages was
   spoken and translate in the other direction.
-- STT batching across sessions (as MT already does), or a dedicated STT
-  process per GPU, when the load test shows STT queueing.
+- STT and MT on separate devices (two GPUs, or STT on a dedicated
+  accelerator) where the host has them.
 - Streaming TTS below the sentence level for long first sentences.
 - Per-tenant API keys with quotas; usage metrics per key.
 
